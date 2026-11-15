@@ -170,6 +170,8 @@
 }
 #copilot-subs .copilot-subs__status.show { display: block; }
 #copilot-subs.copilot-error .copilot-subs__status { color: #ff9a9a; }
+#copilot-subs .copilot-subs__keys { pointer-events: auto; cursor: pointer; margin-left: 8px; padding: 2px 10px; border: 0; border-radius: 9px; background: #C93F2B; color: #fff; font: 600 12px/1.6 -apple-system, "Segoe UI", system-ui, sans-serif; } /* coral-600, tokens.css */
+#copilot-subs .copilot-subs__keys:hover { background: #A93521; }
 
 #copilot-subs .copilot-subs__debug {
   position: absolute;

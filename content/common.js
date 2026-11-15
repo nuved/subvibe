@@ -545,9 +545,18 @@
     const s = el.querySelector(".copilot-subs__status");
     s.textContent = text || "";
     s.classList.toggle("show", !!text);
+    // A key problem (none yet, refused, out of credit, wrong model) gets a button that opens
+    // the popup's Keys section, and stays up longer: only the user can fix it.
+    const keyFix = !!(isError && text && globalThis.SV_KEYCHECK && SV_KEYCHECK.needsKeys(text));
+    if (keyFix) {
+      const b = document.createElement("button");
+      b.type = "button"; b.className = "copilot-subs__keys"; b.textContent = "Open Keys";
+      b.addEventListener("click", (ev) => { ev.stopPropagation(); ev.preventDefault(); send({ type: "OPEN_KEYS" }).catch(() => {}); });
+      s.append(" ", b);
+    }
     if (text) {
       // Errors linger long enough to read; normal status fades quickly.
-      setTimeout(() => { if (s.textContent === text) s.classList.remove("show"); }, isError ? 12000 : 3000);
+      setTimeout(() => { if (s.firstChild && s.firstChild.nodeValue === text) s.classList.remove("show"); }, keyFix ? 30000 : isError ? 12000 : 3000);
     }
   }
 

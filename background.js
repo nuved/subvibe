@@ -1787,6 +1787,15 @@ async function snapViaCapture(tab) {
   const lr = prep.lineRect ? { x: prep.lineRect.x * k, y: prep.lineRect.y * k, w: prep.lineRect.w * k, h: prep.lineRect.h * k } : null;
   return tipsSnap({ frame, w: sw, h: sh, lineRect: lr, chunks: prep.chunks, line: prep.chunks && prep.chunks[0], lang: prep.lang, title: prep.title, url: prep.url, base: prep.base }, { tab });
 }
+// The video's error line says a key needs fixing: open the popup on its Keys section (the gear
+// pane, with the key list unfolded). openPopup works from this message; where it doesn't
+// (Firefox, an unfocused window) the popup opens as a tab instead.
+async function openKeys(tab) {
+  const { uiFold } = await chrome.storage.local.get("uiFold");
+  await chrome.storage.local.set({ uiTab: "keys", uiFold: { ...(uiFold || {}), keysDetails: true } });
+  try { await chrome.action.openPopup(tab && tab.windowId != null ? { windowId: tab.windowId } : undefined); return { ok: true, how: "popup" }; } catch (e) {}
+  try { await chrome.tabs.create({ url: chrome.runtime.getURL("popup.html"), index: tab && tab.index != null ? tab.index + 1 : undefined }); return { ok: true, how: "tab" }; } catch (e) { return { ok: false }; }
+}
 // captureVisibleTab needs activeTab (a click on the SubVibe icon, a SubVibe shortcut or the
 // context menu, on this tab) or the optional <all_urls> origin. A click on an in-page button
 // grants neither, so a refusal there is "grant": the page offers capture-permission.html.
@@ -3580,6 +3589,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         }
         case "FACES": try { sendResponse(await faces(msg)); } catch (e2) { sendResponse({ ok: false, error: String((e2 && e2.message) || e2) }); } break;
         case "SNAP_VIA_CAPTURE": try { sendResponse(await snapViaCapture(sender && sender.tab)); } catch (e2) { sendResponse({ ok: false, error: String((e2 && e2.message) || e2) }); } break; // the page asks for the screen route (protected video draws black)
+        case "OPEN_KEYS": sendResponse(await openKeys(sender && sender.tab)); break;
         case "CAPTURE_PERM": sendResponse(await capturePerm(!!msg.open)); break;
         case "SCENE_FRAME": try { sendResponse(await sceneFrame(msg, sender)); } catch (e2) { sendResponse({ ok: false, error: String((e2 && e2.message) || e2) }); } break;
         case "SCENE_FRAMES": try { sendResponse(await sceneFrames(msg)); } catch (e2) { sendResponse({ ok: false, error: String((e2 && e2.message) || e2) }); } break;

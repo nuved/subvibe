@@ -57,5 +57,10 @@
   // A rate limit or an outage clears by itself; everything else needs the user.
   const transient = (kind) => kind === "rate" || kind === "down";
 
-  g.SV_KEYCHECK = { explain, transient, NAME };
+  // A line the overlay shows that only the popup's Keys section can fix: no key yet, or a
+  // bad-key / no-credit / no-model / region sentence from explain() above.
+  const KEY_FIX = /API key yet|doesn't accept this key|has no credit left|The key works, but|doesn't serve this key/;
+  const needsKeys = (text) => KEY_FIX.test(String(text || ""));
+
+  g.SV_KEYCHECK = { explain, transient, needsKeys, NAME };
 })(globalThis);

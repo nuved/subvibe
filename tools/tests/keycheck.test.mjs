@@ -43,3 +43,17 @@ test("an unknown error keeps the provider's words, never raw HTML", () => {
   assert.equal(r.kind, "other");
   assert.match(r.message, /\(HTTP 400\): Something odd/);
 });
+
+test("needsKeys: the overlay offers Open Keys for every sentence only the Keys section fixes, and for nothing else", () => {
+  const msg = (p, st, b, m) => "Translation failed (German): " + K.explain(p, st, b, m).message;
+  assert.ok(K.needsKeys(msg("openai", 401, "{}")));
+  assert.ok(K.needsKeys(msg("openai", 429, JSON.stringify({ error: { type: "insufficient_quota" } }))));
+  assert.ok(K.needsKeys(msg("claude", 404, JSON.stringify({ error: { type: "not_found_error" } }), "claude-opus-5-5")));
+  assert.ok(K.needsKeys(msg("gemini", 403, "{}")));
+  assert.ok(K.needsKeys(msg("openai", 400, JSON.stringify({ error: { code: "unsupported_country_region_territory" } }))));
+  assert.ok(K.needsKeys("No Anthropic API key yet — open the SubVibe popup and paste your key."));
+  assert.ok(!K.needsKeys(msg("openai", 429, "{}")), "a rate limit clears by itself");
+  assert.ok(!K.needsKeys(msg("claude", 529, "{}")), "an outage clears by itself");
+  assert.ok(!K.needsKeys("No subtitles found for this clip."));
+  assert.ok(!K.needsKeys(""));
+});
