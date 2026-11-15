@@ -284,6 +284,9 @@
     #keyStatus.ok, #anthropicKeyStatus.ok, #geminiKeyStatus.ok, #cliBridgeStatus.ok, #tmdbKeyStatus.ok { color: var(--green); }
     #keyStatus.err, #anthropicKeyStatus.err, #geminiKeyStatus.err, #cliBridgeStatus.err, #tmdbKeyStatus.err { color: var(--red); }
     #keyStatus.warn, #anthropicKeyStatus.warn, #geminiKeyStatus.warn, #cliBridgeStatus.warn, #tmdbKeyStatus.warn { color: var(--amber); }
+    .clisteps { margin: 6px 0 6px; padding-left: 18px; font-size: 11.5px; line-height: 1.5; color: var(--ink-2); }
+    .clisteps a { color: var(--coral-600); font-weight: 600; }
+    .clisteps code { font: 11px var(--mono); background: var(--surface-2); padding: 0 4px; border-radius: 4px; }
     .clicmd { flex: 1; min-width: 0; font: 11px/1.4 var(--mono); background: var(--surface-2); color: var(--ink); padding: 7px 9px; border-radius: 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; user-select: all; }
 
     /* API keys panel: per-provider row with status dot */
@@ -647,7 +650,7 @@
       <select id="translationProvider" style="flex:1;">
         <option value="openai">OpenAI GPT-4o-mini (cheapest)</option>
         <option value="claude">Claude (Anthropic API key)</option>
-        <option value="claude-cli">Claude Code on this Mac (your subscription)</option>
+        <option value="claude-cli">Claude Code (your Claude subscription)</option>
       </select>
     </div>
     <div id="translationProviderWarn" class="selwarn" hidden></div>
@@ -988,19 +991,23 @@
         </div>
         <div id="anthropicKeyStatus">Stored only on this device. Applies to newly translated lines — cached lines keep their existing translation.</div>
       </div>
-      <!-- Claude Code on this Mac: no key — the local CLI on the user's own
-           subscription, reached through the native-messaging bridge (bridge/). Shown only
-           in an unpacked (developer) install or where it is already set up: Anthropic's terms
-           (2026-02-20) don't allow offering Free/Pro/Max credentials inside another product. -->
+      <!-- Claude Code: no key — the user's own Claude subscription through the local CLI,
+           reached by the native-messaging bridge (bridge/). Shown in every install since
+           2026-11-15 (operator's decision; an earlier reading of Anthropic's 2026-02-20 terms
+           had hidden it outside developer installs). Optional: SubVibe works with a key alone. -->
       <div class="keysection" id="cliBridgeSection">
-        <div class="keyhead"><span class="keyname"><span id="cliBridgeDot" class="keydot"></span>Claude Code on this Mac</span> <a id="cliBridgeHelp" href="https://github.com/nuved/subvibe/tree/main/bridge#readme" target="_blank" rel="noopener">How it works →</a></div>
+        <div class="keyhead"><span class="keyname"><span id="cliBridgeDot" class="keydot"></span>Claude Code</span> <a id="cliBridgeHelp" href="https://github.com/nuved/subvibe/tree/main/bridge#readme" target="_blank" rel="noopener">How it works →</a></div>
         <div class="keyused">used for: translation · Shots · word cards — on your Claude subscription, no key</div>
+        <ol class="clisteps">
+          <li><a href="https://claude.com/claude-code" target="_blank" rel="noopener">Install Claude Code</a>, run <code>claude</code> once and log in.</li>
+          <li>Copy this line, paste it into Terminal, press Enter:</li>
+        </ol>
         <div class="keyrow">
-          <code class="clicmd" id="cliBridgeCmd" title="Run once in a terminal, from the SubVibe folder">bash bridge/install.sh …</code>
-          <button class="btn ghost" id="cliBridgeCopy" title="Copy the install command">Copy</button>
+          <code class="clicmd" id="cliBridgeCmd" title="Run once in Terminal">bash bridge/install.sh …</code>
+          <button class="btn ghost" id="cliBridgeCopy" title="Copy the install line">Copy</button>
           <button class="btn ghost" id="cliBridgeTest">Test</button>
         </div>
-        <div id="cliBridgeStatus">Needs Claude Code installed and logged in on this Mac. Run the command once in a terminal from the SubVibe folder, then Test.</div>
+        <div id="cliBridgeStatus">Optional. After the line has run, press Test. macOS and Linux; not on Windows yet.</div>
         <input type="hidden" id="cliBridge" />
       </div>
       <div class="keysection">
@@ -1108,6 +1115,7 @@
   <script src="shared/game.js"></script>
   <script src="shared/gameui.js"></script>
   <script src="shared/share.js"></script>
+  <script src="shared/cli.js"></script>
   <script src="shared/update.js"></script>
   <script src="popup.js"></script>
 </body>

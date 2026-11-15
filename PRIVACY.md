@@ -57,6 +57,12 @@ to the provider you selected, authenticated with **your** API key:
   your key to produce translated speech and captions. Nothing is recorded or stored; the
   stream ends the moment you press Stop or close the tab.
 
+- **With Claude Code instead of a key** (optional, only after you install its bridge): the same
+  text goes to a small program on your own computer (`~/.subvibe/`), which hands it to the
+  Claude Code CLI you are logged into, and Claude Code sends it to Anthropic under your Claude
+  account. Each call adds one line (model, token counts, time) to `~/.subvibe/bridge.log` on your
+  computer; the text itself isn't logged.
+
 This data is processed under the provider’s own API data‑usage policy:
 [OpenAI](https://openai.com/policies/), [Anthropic](https://www.anthropic.com/legal/privacy),
 [Google](https://ai.google.dev/gemini-api/terms). SubVibe adds no processing of its own and
@@ -112,6 +118,12 @@ explains a chunk, the tips are shared back so the next learner gets them for fre
   Translate capture.
 - **tabCapture** — reads the current tab’s audio for Live Translate, only after you press
   Start, and never in the background.
+- **nativeMessaging** — talks to the optional Claude Code bridge, if you installed it. Without
+  it, this permission does nothing.
+- **Screenshots of any site (optional, asked only when you press "Allow screenshots")** — lets
+  *Frame + this chunk* screenshot the tab on Netflix and other protected players. Chrome names it
+  "Read and change all your data on all websites"; SubVibe uses it only to take a screenshot when
+  you press one of its buttons or shortcuts. You can take it back on the same page.
 
 ## Contact
 Questions or requests: support@nimanou.com

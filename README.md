@@ -106,15 +106,15 @@ The word-frequency lists in `data/freq/` (used to rank words worth learning and 
 
 Made by [Nimanou](https://nimanou.com).
 
-## Claude Code on this Mac (optional)
+## Claude Code (optional)
 
-Translations, tips and Study cards can run on your own Claude subscription through the Claude Code CLI instead of an API key. A browser cannot install a local program from inside an extension, so this needs one small step on your machine, once:
+Translations, tips and Study cards can run on your own Claude subscription through Claude Code instead of an API key. A browser can't install a program by itself, so this takes one line in Terminal, once (macOS and Linux):
 
-```bash
-bash bridge/install.sh <extension-id>      # the id is shown in the popup under Keys → Claude Code on this Mac
-```
+1. Install [Claude Code](https://claude.com/claude-code), run `claude` once and log in.
+2. In the popup: **Keys → Claude Code → Copy**, paste the line into Terminal, press Enter.
+3. **Test**, then choose *Claude Code* as the translation engine.
 
-It copies a tiny native-messaging host to `~/.subvibe/` and registers it for Brave, Chrome, Chromium and Edge. Then in the popup: Keys → Claude Code on this Mac → Test, and choose *Claude Code on this Mac* as the translation engine. Every call is logged to `~/.subvibe/bridge.log`. Everyone else keeps using an API key and never needs this. Details: [bridge/README.md](bridge/README.md).
+The line installs a tiny Perl bridge in `~/.subvibe/` (no Node needed) and registers it for the browsers it finds. Every call is logged to `~/.subvibe/bridge.log`. Everyone else keeps using an API key and never needs this. Details and uninstall: [bridge/README.md](bridge/README.md).
 
 ## Story board (YouTube)
 

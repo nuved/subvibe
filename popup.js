@@ -282,15 +282,16 @@ el("apiKey").addEventListener("input", () => {
 let termsT;
 el("keepTerms").addEventListener("input", () => { clearTimeout(termsT); termsT = setTimeout(() => persist({ keepTerms: el("keepTerms").value }), 400); });
 
-// ── Claude Code on this Mac (the native-messaging bridge, bridge/) ──────────
+// ── Claude Code (the native-messaging bridge, bridge/) ──────────
 let cliBridgeFailed = false;
 function setCliStatus(text, cls) { const s = el("cliBridgeStatus"); s.textContent = text; s.className = cls || ""; }
 function cliBridgeHint() {
   setKeyDot("cliBridgeDot", keyDotColor(el("cliBridge").value, cliBridgeFailed));
   if (el("cliBridge").value) setCliStatus("Connected · " + (state.cliBridgeInfo || "Claude Code") + " · translations run on your Claude subscription, no key needed.", "ok");
-  else if (!cliBridgeFailed) setCliStatus("Needs Claude Code installed and logged in on this Mac. Run the command once in a terminal from the SubVibe folder, then Test.", "");
+  else if (!cliBridgeFailed) setCliStatus("Optional. After the line has run, press Test. macOS and Linux; not on Windows yet.", "");
 }
-el("cliBridgeCmd").textContent = "bash bridge/install.sh " + chrome.runtime.id;
+el("cliBridgeCmd").textContent = SV_CLI.installCommand(chrome.runtime.id, chrome.runtime.getManifest().version, false);
+try { chrome.management.getSelf((me) => { if (me && me.installType === "development") el("cliBridgeCmd").textContent = SV_CLI.installCommand(chrome.runtime.id, "", true); }); } catch (e) {}
 el("cliBridgeCopy").addEventListener("click", async () => {
   try { await navigator.clipboard.writeText(el("cliBridgeCmd").textContent); el("cliBridgeCopy").textContent = "Copied"; setTimeout(() => { el("cliBridgeCopy").textContent = "Copy"; }, 1500); } catch (e) { /* clipboard blocked */ }
 });
@@ -430,7 +431,7 @@ el("verifyTmdb").addEventListener("click", async () => {
 
 // ── Translation + TTS engine selects: options disabled/labeled by key availability ──
 // Base labels are constants so rebuilding never accumulates " — add key" suffixes.
-const TRANSLATION_OPTIONS = [["openai", "OpenAI GPT-4o-mini"], ["claude", "Claude (API key)"], ["claude-cli", "Claude Code on this Mac"]];
+const TRANSLATION_OPTIONS = [["openai", "OpenAI GPT-4o-mini"], ["claude", "Claude (API key)"], ["claude-cli", "Claude Code (your subscription)"]];
 const TTS_OPTIONS = [["openai", "OpenAI gpt-4o-mini-tts"], ["gemini", "Gemini 2.5 Flash TTS (native Persian voices)"]];
 // Which stored key (input id) each engine option requires, and the two display
 // names used in the missing-key warning ("<engine> selected but no <provider> key…").
@@ -520,7 +521,7 @@ function renderMode() {
   // Name the language and who pays, so "Original" can't be mistaken for "translated" (operator 2026-11-13).
   const lang = (langMeta((state.targets && state.targets[0]) || "en") || [])[1] || "your language";
   const prov = el("translationProvider").value;
-  const payer = prov === "claude-cli" ? "your Claude subscription (Claude Code on this Mac)" : prov === "claude" ? "your Claude API key" : "your OpenAI key";
+  const payer = prov === "claude-cli" ? "your Claude subscription (Claude Code)" : prov === "claude" ? "your Claude API key" : "your OpenAI key";
   el("modeTransSub").textContent = lang + " on the video";
   renderBigLine(lang);
   el("modeOrigSub").textContent = "no " + lang + " on the video";
@@ -2178,15 +2179,7 @@ async function load() {
   el("storyBoard").checked = state.storyBoard !== false;
   el("communityTips").checked = state.communityTips === true; // unanswered counts as no
   el("liveSync").value = ["auto", "off", "1", "2", "3", "4", "5"].includes(String(state.liveSync)) ? String(state.liveSync) : "auto";
-  // "Claude Code on this Mac" is for the developer's own build: hidden from store installs unless it is already in use.
-  try {
-    chrome.management.getSelf((me) => {
-      const dev = me && me.installType === "development", inUse = state.cliBridgeOk || state.translationProvider === "claude-cli";
-      if (dev || inUse) return;
-      const opt = document.querySelector('#translationProvider option[value="claude-cli"]'); if (opt) opt.remove();
-      const sec = el("cliBridgeSection"); if (sec) sec.hidden = true;
-    });
-  } catch (e) {}
+  // Claude Code is offered in every install (operator, 2026-11-15); see the note above #cliBridgeSection.
   el("tipsAhead").value = ["off", "1", "3", "all"].includes(state.tipsAhead) ? state.tipsAhead : "1";
   showShotDelay(state.shotDelay);
   el("position").value = state.position || "bottom";
