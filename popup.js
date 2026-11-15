@@ -305,7 +305,9 @@ el("cliBridgeTest").addEventListener("click", () => {
     } else {
       cliBridgeFailed = false; el("cliBridge").value = "ok"; state.cliBridgeOk = true; state.cliBridgeInfo = r.claude || "";
       persist({ cliBridgeOk: true, cliBridgeInfo: state.cliBridgeInfo });
+      chrome.storage.local.set({ bridgeVer: { at: Date.now(), v: r.version || "" } });
       cliBridgeHint();
+      if (!bridgeOutdated(r.version || "") && el("updNote").dataset.kind === "bridge") el("updNote").hidden = true;
     }
     setKeyDot("cliBridgeDot", keyDotColor(el("cliBridge").value, cliBridgeFailed));
     updateProviderAvailability(); updateClaudeModelUI();
@@ -2166,6 +2168,7 @@ async function load() {
   anthropicKeyHint();
   el("cliBridge").value = state.cliBridgeOk ? "ok" : "";
   cliBridgeHint();
+  checkBridgeVersion().catch(() => {}); // state.cliBridgeOk is known from here
   el("keepNames").checked = state.keepNames !== false;
   el("keepTerms").value = state.keepTerms || "";
   el("showOriginal").checked = state.showOriginal;
@@ -2313,11 +2316,64 @@ async function load() {
   }
 })();
 
+// ── Update notices (shared/update.js) ─────────────────────────────────────────
+// 1. A GitHub-zip (unpacked) install hears about a newer release, checked at most once a day;
+//    store installs update themselves and never ask. 2. A Claude Code bridge older than this
+//    SubVibe asks for the install command again. One line under the header, × hides it for
+//    that version.
+function showUpdNote(kind, text, linkText, onLink, href) {
+  const n = el("updNote"); n.hidden = false; n.dataset.kind = kind;
+  el("updText").textContent = text;
+  const a = el("updLink"); a.textContent = linkText || ""; a.hidden = !linkText;
+  if (href) { a.href = href; a.onclick = null; } else { a.removeAttribute("href"); a.onclick = (e) => { e.preventDefault(); onLink && onLink(); }; }
+}
+el("updClose").addEventListener("click", () => {
+  const n = el("updNote"); n.hidden = true;
+  chrome.storage.local.set({ updHidden: n.dataset.kind + ":" + (n.dataset.ver || "") });
+});
+async function checkForUpdate() {
+  const U = globalThis.SV_UPDATE; if (!U) return;
+  const me = await new Promise((res) => { try { chrome.management.getSelf(res); } catch (e) { res(null); } });
+  if (!me || U.canSelfUpdate(me.installType)) return;
+  const cur = chrome.runtime.getManifest().version;
+  const { updCheck, updHidden } = await chrome.storage.local.get(["updCheck", "updHidden"]);
+  let found = updCheck && updCheck.found;
+  if (U.due(updCheck && updCheck.at, Date.now())) {
+    try {
+      const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), 6000);
+      const r = await fetch(U.RELEASES, { signal: ctl.signal, headers: { Accept: "application/vnd.github+json" } }); clearTimeout(t);
+      if (r.ok) { found = U.fromRelease(await r.json(), cur); chrome.storage.local.set({ updCheck: { at: Date.now(), found } }); }
+    } catch (e) { /* offline or rate-limited: try again next time the popup opens */ }
+  }
+  if (!found || !U.newer(found.version, cur) || updHidden === "release:" + found.version) return;
+  el("updNote").dataset.ver = found.version;
+  showUpdNote("release", "SubVibe " + found.version + " is out (you have " + cur + ").", "Download it on GitHub ↗", null, found.url);
+}
+async function checkBridgeVersion() {
+  const U = globalThis.SV_UPDATE; if (!U || !state || !state.cliBridgeOk) return;
+  const { bridgeVer } = await chrome.storage.local.get("bridgeVer");
+  let v = bridgeVer && bridgeVer.v;
+  if (U.due(bridgeVer && bridgeVer.at, Date.now())) {
+    const r = await new Promise((res) => chrome.runtime.sendMessage({ type: "CLI_PING" }, (x) => res(chrome.runtime.lastError ? null : x)));
+    if (!r || !r.ok) return; // not reachable right now: the Test button reports that
+    v = r.version || ""; chrome.storage.local.set({ bridgeVer: { at: Date.now(), v } });
+  }
+  bridgeOutdated(v);
+}
+function bridgeOutdated(v) {
+  const U = globalThis.SV_UPDATE; if (!U || !U.hostOutdated(v)) return false;
+  setCliStatus("This Claude Code bridge is older than this SubVibe. Run the install command above again, then Test.", "warn");
+  if (el("updNote").hidden || el("updNote").dataset.kind !== "release")
+    showUpdNote("bridge", "The Claude Code bridge on this computer is out of date. Run its install command again.", "Show me", () => { selectTab("keys"); chrome.storage.local.set({ uiTab: "keys" }); el("cliBridgeSection").scrollIntoView({ block: "center" }); });
+  return true;
+}
+
 buildPresetRow();
 buildHlRow();
 load();
 initFolds();
 initTabs();
+checkForUpdate().catch(() => {});
 
 // Styled tooltips. Every title= in the popup shows in one .svtip bubble that
 // stays inside the 460px window (the OS tooltip got clipped at the left edge).

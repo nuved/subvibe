@@ -548,6 +548,9 @@
       color: rgba(139, 149, 166, .45); font-size: 10px; letter-spacing: .3px; }
     .memclose { position: absolute; top: 8px; right: 11px; background: transparent; color: rgba(255,255,255,.55); font-size: 20px; line-height: 1; }
     .memclose:hover { color: #fff; }
+    .updnote { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; margin: 0 0 10px; padding: 8px 10px; border-radius: var(--r-sm); background: var(--coral-100); color: var(--ink); font-size: 12px; line-height: 1.4; }
+    .updnote a { color: var(--coral-600); font-weight: 600; }
+    .updnote .updx { margin-left: auto; border: 0; background: transparent; color: var(--muted); font-size: 15px; line-height: 1; cursor: pointer; padding: 0 2px; }
   </style>
 </head>
 <body>
@@ -566,6 +569,12 @@
       <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.01a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
     </button>
   </header>
+  <!-- A newer SubVibe on GitHub (unpacked installs only) or an older Claude Code bridge: shared/update.js -->
+  <div class="updnote" id="updNote" hidden>
+    <span id="updText"></span>
+    <a id="updLink" href="#" target="_blank" rel="noopener"></a>
+    <button type="button" class="updx" id="updClose" title="Hide until the next version">×</button>
+  </div>
 
   <section class="hero">
     <div class="livecard card">
@@ -1099,6 +1108,7 @@
   <script src="shared/game.js"></script>
   <script src="shared/gameui.js"></script>
   <script src="shared/share.js"></script>
+  <script src="shared/update.js"></script>
   <script src="popup.js"></script>
 </body>
 </html>

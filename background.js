@@ -3538,7 +3538,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           sendResponse(await simplifyText(msg.text));
           break;
         case "CLI_PING": { // popup → Keys → Claude Code on this Mac → Test
-          try { const r = await cliSend({ type: "ping" }); sendResponse(r && r.ok ? { ok: true, claude: r.claude || "", bin: r.bin || "" } : { ok: false, error: (r && r.error) || "no reply from the bridge" }); }
+          try { const r = await cliSend({ type: "ping" }); sendResponse(r && r.ok ? { ok: true, claude: r.claude || "", bin: r.bin || "", version: r.version || "" } : { ok: false, error: (r && r.error) || "no reply from the bridge" }); }
           catch (e) { sendResponse({ ok: false, error: String((e && e.message) || e) }); }
           break;
         }
