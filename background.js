@@ -2814,6 +2814,10 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           if (!publicWebUrl(msg.url)) { sendResponse({ error: "not a subtitle address" }); break; }
           try {
             const r = await fetch(msg.url, { credentials: "omit" });
+            // A public address can redirect into the LAN; the final one is checked too, and its
+            // body never goes back to the page. (A name that resolves to a LAN address can't be
+            // told apart from here; that read stays possible, without cookies.)
+            if (r.url && !publicWebUrl(r.url)) { sendResponse({ error: "not a subtitle address" }); break; }
             sendResponse({ ok: r.ok, status: r.status, text: await r.text() });
           } catch (e) {
             sendResponse({ error: String((e && e.message) || e) });
