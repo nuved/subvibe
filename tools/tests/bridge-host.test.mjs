@@ -18,6 +18,12 @@ if ($ARGV[0] eq "--version") { print "9.9.9 (Claude Code)\\n"; exit 0 }
 my %a; for (my $i = 0; $i < @ARGV; $i++) { if ($ARGV[$i] =~ /^(--[a-z-]+)=(.*)$/s) { $a{$1} = $2 } elsif ($ARGV[$i] =~ /^--/) { $a{$ARGV[$i]} = $ARGV[$i + 1] } }
 if (($a{"--model"} // "") eq "no-such-model") { print STDERR "There's an issue with the selected model (no-such-model).\\n"; exit 1 }
 local $/; my $in = <STDIN>;
+if (($a{"--input-format"} // "") eq "stream-json") { # images: report what arrived, as stream events
+  my @t = ($in =~ /"type":"(image|text)"/g); my $mt = join ",", ($in =~ m{"media_type":"(image/[a-z]+)"}g);
+  print '{"type":"system","subtype":"init"}' . "\n";
+  print '{"type":"result","is_error":false,"result":"' . join("+", @t) . " " . $mt . ' out=' . ($a{"--output-format"} // "") . ' verbose=' . (exists $a{"--verbose"} ? 1 : 0) . '","usage":{"input_tokens":1,"output_tokens":1},"modelUsage":{"m":{}}}' . "\n";
+  exit 0;
+}
 if ($in =~ /SLEEP/) { sleep 60 }
 my $big = "x" x (($in =~ /BIGOUT/) ? 300000 : 0);
 my $bytes = length($in); utf8::decode($in); binmode STDOUT, ":utf8";
@@ -46,7 +52,7 @@ function talk(msg) {
 
 test("ping names the bridge version and the CLI", async () => {
   const r = await talk({ type: "ping" });
-  assert.equal(r.ok, true); assert.equal(r.version, "2"); assert.match(r.claude, /9\.9\.9/); assert.equal(r.bin, fake);
+  assert.equal(r.ok, true); assert.equal(r.version, "3"); assert.match(r.claude, /9\.9\.9/); assert.equal(r.bin, fake);
 });
 
 test("a Persian prompt goes through byte-exact both ways", async () => {
@@ -90,4 +96,15 @@ test("each call leaves one line in ~/.subvibe/bridge.log", () => {
   const log = fs.readFileSync(path.join(home, ".subvibe", "bridge.log"), "utf8");
   assert.match(log, /ping ok 9\.9\.9/);
   assert.match(log, /chat ok claude -p model=claude-sonnet-5-5 in=\d+ out=3/);
+});
+
+test("images go to claude as one stream-json message, pictures first; bad ones are refused", async () => {
+  const px = Buffer.from("fake-jpeg").toString("base64");
+  const r = await talk({ type: "chat", prompt: "what is on the board?", images: [{ media_type: "image/jpeg", data: px }, { media_type: "image/png", data: px }] });
+  assert.equal(r.ok, true, r.error);
+  assert.equal(r.envelope.result, "image+image+text image/jpeg,image/png out=stream-json verbose=1");
+  for (const bad of [[{ media_type: "image/svg+xml", data: px }], [{ media_type: "image/png", data: "not base64!" }], "x", new Array(25).fill({ media_type: "image/png", data: px })]) {
+    const b = await talk({ type: "chat", prompt: "p", images: bad });
+    assert.equal(b.ok, false); assert.match(b.error, /image/);
+  }
 });

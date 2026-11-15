@@ -3,7 +3,9 @@
 # box already has, so nobody installs Node for it (Claude Code's own installer doesn't
 # bring Node). Same protocol and behaviour as the older subvibe-claude-host.mjs:
 #   { type: "ping" }                                   -> { ok: true, version, claude, bin }
-#   { type: "chat", system, prompt, model?, schema?, effort?, maxSeconds? }
+#   { type: "chat", system, prompt, model?, schema?, effort?, maxSeconds?, images? }
+#     images (v3): [{ media_type: "image/jpeg"|"image/png"|"image/webp", data: base64 }], up to 24,
+#     sent to claude as one stream-json user message (pictures first, then the prompt)
 #                                                      -> { ok: true, envelope }  (claude's --output-format json, verbatim)
 #                                                      -> { ok: false, error }
 # Chrome's framing on stdio: 4-byte little-endian length + UTF-8 JSON, both ways.
@@ -19,7 +21,7 @@ use JSON::PP;
 use File::Path qw(make_path);
 use Time::HiRes qw(time);
 
-my $VERSION    = "2";
+my $VERSION    = "3";
 my $CLAUDE_BIN = $ENV{SUBVIBE_CLAUDE_BIN} || "__CLAUDE_BIN__";
 my $HOME       = $ENV{HOME} || (getpwuid($<))[7];
 my $DIR        = "$HOME/.subvibe";
@@ -145,6 +147,17 @@ sub chat {
   $timeout = 20 if $timeout < 20;
   $timeout = 600 if $timeout > 600;
   my $bytes = $prompt; utf8::encode($bytes);
+  # Pictures (board frames for a skill): the same call, but the prompt goes in as one
+  # stream-json user message whose content is the images and then the text.
+  my $imgs = images($msg->{images});
+  return { ok => JSON::PP::false, error => $imgs } unless ref $imgs;
+  if (@$imgs) {
+    @args = map { $_ eq "json" ? "stream-json" : $_ } @args;
+    splice @args, 1, 0, "--input-format", "stream-json", "--verbose";
+    $bytes = JSON::PP->new->utf8->canonical->encode({ type => "user", message => { role => "user",
+      content => [ (map { { type => "image", source => { type => "base64", media_type => $_->{media_type}, data => $_->{data} } } } @$imgs),
+                   { type => "text", text => $prompt } ] } }) . "\n";
+  }
   # Arguments go to exec as bytes too.
   utf8::encode($_) for @args;
   my $t0 = time;
@@ -160,7 +173,10 @@ sub chat {
     logline("chat FAIL exit=$r->{code} model=" . ($model || "default") . " " . oneline($r->{err}, 160));
     return { ok => JSON::PP::false, error => "claude exited $r->{code}: " . substr($r->{err} || "no output", 0, 400) };
   }
-  my $env = eval { JSON::PP->new->utf8->decode($r->{out}) };
+  my $env;
+  if (@$imgs) { # stream-json: one event per line; the last "result" event is the envelope
+    for my $line (split /\n/, $r->{out}) { my $e = eval { JSON::PP->new->utf8->decode($line) }; $env = $e if ref $e eq "HASH" && str($e->{type}) eq "result" }
+  } else { $env = eval { JSON::PP->new->utf8->decode($r->{out}) } }
   if (ref $env ne "HASH") { logline("chat FAIL non-JSON output"); return { ok => JSON::PP::false, error => "claude returned non-JSON output: " . substr($r->{out}, 0, 200) } }
   my $u = ref $env->{usage} eq "HASH" ? $env->{usage} : {};
   my $ran = ref $env->{modelUsage} eq "HASH" ? ((sort keys %{ $env->{modelUsage} })[0] // "") : "";
@@ -168,9 +184,28 @@ sub chat {
   logline("chat " . ($iserr ? "ERROR " : "ok ") . "claude -p model=" . ($ran || $model || "default")
     . " in=" . ($u->{input_tokens} || 0) . " out=" . ($u->{output_tokens} || 0)
     . " cache_r=" . ($u->{cache_read_input_tokens} || 0) . " cache_w=" . ($u->{cache_creation_input_tokens} || 0)
-    . " ms=" . int((time - $t0) * 1000) . " prompt_chars=" . length($prompt)
+    . " ms=" . int((time - $t0) * 1000) . " prompt_chars=" . length($prompt) . (@$imgs ? " images=" . scalar(@$imgs) : "")
     . ($iserr ? " " . substr(str($env->{result}), 0, 120) : ""));
   return { ok => JSON::PP::true, envelope => $env };
+}
+
+# Checked images, or an error string.
+sub images {
+  my ($list) = @_;
+  return [] unless defined $list;
+  return "images must be a list" unless ref $list eq "ARRAY";
+  return "too many images (24 at most)" if @$list > 24;
+  my ($out, $total) = ([], 0);
+  for my $i (@$list) {
+    return "bad image" unless ref $i eq "HASH";
+    my $mt = str($i->{media_type}); my $d = str($i->{data});
+    return "bad image type" unless $mt =~ m{^image/(jpeg|png|webp)$};
+    return "bad image data" unless length $d && $d =~ m{^[A-Za-z0-9+/]+={0,2}$};
+    $total += length $d;
+    return "images too large (20 MB at most)" if $total > 20 * 1024 * 1024;
+    push @$out, { media_type => $mt, data => $d };
+  }
+  return $out;
 }
 
 sub handle {

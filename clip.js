@@ -371,6 +371,14 @@
   }
 
   // ── recent strip ──
+  // Clips ticked in the recent strip for one skill (id → recorded at), oldest first: a course is recorded in order.
+  const skillPick = new Map();
+  function skillIds() {
+    const pick = new Map(skillPick);
+    if (pick.size && rec && !pick.has(rec.id)) pick.set(rec.id, rec.ts);
+    return pick.size ? [...pick.entries()].sort((a, b) => a[1] - b[1]).map((e) => e[0]) : rec ? [rec.id] : [];
+  }
+  function syncSkillBtn() { const n = skillIds().length; $("skillBtn").textContent = n > 1 ? "Make a skill from " + n + " clips" : "Make a skill"; }
   async function renderRecent() {
     const wrapEl = $("recent"); wrapEl.textContent = "";
     const all = (await listClips()).slice(0, 8);
@@ -389,7 +397,12 @@
         });
       } catch (e) {}
       img.addEventListener("click", () => { location.search = "?id=" + encodeURIComponent(c.id); });
-      wrapEl.appendChild(img);
+      // a tick puts the clip in the next skill (Make a skill, in the panel)
+      const rc = document.createElement("span"); rc.className = "rc";
+      const tick = document.createElement("input"); tick.type = "checkbox"; tick.title = "Put this clip in a skill"; tick.checked = skillPick.has(c.id);
+      tick.addEventListener("change", () => { if (tick.checked) skillPick.set(c.id, c.ts); else skillPick.delete(c.id); syncSkillBtn(); });
+      rc.append(img, tick);
+      wrapEl.appendChild(rc);
     }
   }
 
@@ -462,6 +475,7 @@
       : r && r.error === "no-key" ? "Add an API key in the popup (or connect Claude Code) first." : "Couldn't explain the lines. Try again.";
   });
   window.__svClipDebug = { layoutGeom, composeFrame, LAYOUTS, setLayout: (l) => { layoutMode = l; syncLayout(); }, chunksOfClip, trimToChunks, range: () => ({ inMs, outMs, durMs }) }; // harness / verification hook (extension page only)
+  $("skillBtn").addEventListener("click", () => { const ids = skillIds(); if (ids.length) window.open("skill.html?ids=" + ids.map(encodeURIComponent).join(","), "_blank"); });
   $("exportBtn").addEventListener("click", doExport);
   $("dlOrig").addEventListener("click", () => { if (rec) downloadBlob(rec.blob, "subvibe-clip-full-" + Date.now() + ".webm"); });
   $("delBtn").addEventListener("click", async () => {

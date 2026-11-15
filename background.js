@@ -11,7 +11,7 @@
 // exists); the Firefox build runs it as an EVENT PAGE (importScripts is a
 // worker-only API) where build.sh lists these files in background.scripts
 // instead — same globalThis globals either way, so guard rather than crash.
-if (typeof importScripts === "function") importScripts("shared/pricing.js", "shared/leitner.js", "shared/stopwords.js", "shared/vocab.js", "shared/simplify.js", "shared/shot.js", "shared/cli.js", "shared/dossier.js", "shared/tmdb.js", "shared/keycheck.js");
+if (typeof importScripts === "function") importScripts("shared/pricing.js", "shared/leitner.js", "shared/stopwords.js", "shared/vocab.js", "shared/simplify.js", "shared/shot.js", "shared/cli.js", "shared/dossier.js", "shared/tmdb.js", "shared/keycheck.js", "shared/skill.js");
 
 const OPENAI_CHAT = "https://api.openai.com/v1/chat/completions";
 const TRANSLATE_MODEL = "gpt-4o-mini";
@@ -929,7 +929,8 @@ async function cliChatNow(system, user, schema, model, opts) {
   let budget = Math.max(CLI_CALL_SECONDS, (opts && opts.seconds) || 0);
   if (/fable/.test(m)) budget = Math.max(budget, FABLE_CALL_SECONDS);
   const effort = (opts && opts.effort) || "low";
-  const call = (mm, secs) => cliSend({ type: "chat", system, prompt: user, model: mm, schema: schema ? schema.schema : null, effort, maxSeconds: secs }).then((reply) => SV_CLI.parseEnvelope(reply));
+  const images = opts && Array.isArray(opts.images) && opts.images.length ? opts.images : undefined; // bridge v3+
+  const call = (mm, secs) => cliSend({ type: "chat", system, prompt: user, model: mm, schema: schema ? schema.schema : null, effort, maxSeconds: secs, images }).then((reply) => SV_CLI.parseEnvelope(reply));
   try { return await call(m, budget); }
   catch (e) {
     const msg = String((e && e.message) || e);
@@ -1701,6 +1702,35 @@ async function tipsSheet(msg) {
 // "Tips for this clip": explain every line in the clip's trim range (cached
 // per video line), then a sheet of just those lines. Slides for Instagram in
 // the editor turn it into the carousel pages that follow the clip.
+// Video → Skill (skill.html): one model call per step, through the chosen provider.
+//   step "clip":      { clip: { title, url, lines: [{ ms, o }] }, frames: [{ ms, data }] } → CLIP_SCHEMA
+//   step "merge":     { clips: [{ title, ideas: [titles] }] }                              → MERGE_SCHEMA
+//   step "translate": { target, ideas, examples }                                         → TRANSLATE_SCHEMA
+async function skillCall(msg) {
+  const K = SV_SKILL, started = Date.now();
+  let system, payload, schema, images = [], title;
+  if (msg.step === "clip") {
+    const frames = (Array.isArray(msg.frames) ? msg.frames : []).filter((f) => f && /^[A-Za-z0-9+/]+=*$/.test(String(f.data || ""))).slice(0, 24);
+    images = frames.map((f) => ({ media_type: "image/jpeg", data: f.data }));
+    system = K.clipSystem(); payload = K.clipPayload(msg.clip || {}, frames); schema = K.CLIP_SCHEMA;
+    title = "Skill: " + String((msg.clip && msg.clip.title) || "clip").slice(0, 40);
+  } else if (msg.step === "merge") {
+    system = K.mergeSystem(); payload = { clips: Array.isArray(msg.clips) ? msg.clips : [] }; schema = K.MERGE_SCHEMA; title = "Skill: name and order";
+  } else if (msg.step === "translate") {
+    system = K.translateSystem(langName(String(msg.target || "en"))); payload = { ideas: msg.ideas || [], examples: msg.examples || [] }; schema = K.TRANSLATE_SCHEMA;
+    title = "Skill: " + langName(String(msg.target || "en")) + " copy";
+  } else return { ok: false, error: "unknown step" };
+  try {
+    const r = await llmJSON(system, payload, schema, { images, seconds: 300 });
+    try { await logCall({ ts: started, site: "skill", title, kind: "skill", lines: (payload.lines || []).length, ms: Date.now() - started, inTok: (r.usage && r.usage.prompt_tokens) || 0, outTok: (r.usage && r.usage.completion_tokens) || 0, cacheR: (r.usage && r.usage.cache_r) || 0, cacheW: (r.usage && r.usage.cache_w) || 0, ok: true, provider: r.provider, model: r.model }); } catch (e2) {}
+    return { ok: true, answer: r.parsed || {}, provider: r.provider, model: r.model };
+  } catch (e) {
+    const err = String((e && e.message) || e);
+    try { await logCall({ ts: started, site: "skill", title, kind: "skill", lines: 0, ms: Date.now() - started, inTok: 0, outTok: 0, ok: false, err, provider: "", model: "" }); } catch (e2) {}
+    return { ok: false, error: err };
+  }
+}
+
 async function clipTips(msg) {
   // `lines` are chunks (each may carry its sentences); a bare line is a one-sentence chunk.
   const base = String(msg.base || ""), lines = Array.isArray(msg.lines) ? msg.lines.filter((l) => l && l.s).slice(0, 40) : [];
@@ -1937,6 +1967,8 @@ async function llmJSON(system, userPayload, schema, opts) {
   }
   const model = modelFor(provider, claudeModel);
   const user = JSON.stringify(userPayload);
+  // Pictures (a skill's board frames): [{ media_type, data: base64 }], before the text.
+  const imgs = opts && Array.isArray(opts.images) ? opts.images : [];
   if (provider === "claude-cli") {
     const r = await cliChat(system, user, schema, model, opts);
     let parsed;
@@ -1950,7 +1982,7 @@ async function llmJSON(system, userPayload, schema, opts) {
     body = {
       model, max_tokens: 8192,
       system: [{ type: "text", text: system, cache_control: { type: "ephemeral" } }],
-      messages: [{ role: "user", content: user }],
+      messages: [{ role: "user", content: imgs.length ? [...imgs.map((i) => ({ type: "image", source: { type: "base64", media_type: i.media_type, data: i.data } })), { type: "text", text: user }] : user }],
     };
     if (schema) body.output_config = { format: { type: "json_schema", schema: schema.schema } };
     if (!/haiku/.test(model)) body.thinking = { type: "disabled" }; // same rule as translateChunkClaude
@@ -1960,7 +1992,7 @@ async function llmJSON(system, userPayload, schema, opts) {
     body = {
       model, temperature: 0,
       response_format: schema ? { type: "json_schema", json_schema: schema } : { type: "json_object" },
-      messages: [{ role: "system", content: system }, { role: "user", content: user }],
+      messages: [{ role: "system", content: system }, { role: "user", content: imgs.length ? [{ type: "text", text: user }, ...imgs.map((i) => ({ type: "image_url", image_url: { url: "data:" + i.media_type + ";base64," + i.data } }))] : user }],
     };
   }
   let lastStatus = 0, lastBody = "", waitMs = 0;
@@ -3569,6 +3601,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         case "TIPS_SHEET": sendResponse(await tipsSheet(msg)); break;
         case "TIPS_SNAP": sendResponse(await tipsSnap(msg, sender)); break;
         case "CLIP_TIPS": sendResponse(await clipTips(msg)); break;
+        case "SKILL_CALL": sendResponse(await skillCall(msg)); break;
         case "TIPS_CACHED": sendResponse(await tipsCached(msg)); break;
         case "COMMUNITY_CHECK": await openCommunityCheck(); sendResponse({ ok: true }); break; // the pane's "yes" and the popup switch
         case "COMMUNITY_REPORT": { // a learner flags shared tips as wrong: tell the service, drop the local copy so Explain again asks the model

@@ -126,6 +126,10 @@ explains a chunk, the tips are shared back so the next learner gets them for fre
   "Read and change all your data on all websites". The browser grants exactly that, but SubVibe
   uses it only to take a screenshot when you press one of its buttons or shortcuts, and never
   fetches local-network addresses with it. You can take it back on the same page.
+- **Skills from clips (only when you press Make a skill)** — the clip's subtitle lines and a
+  few still frames from your recording go to the AI provider you chose (or to Claude Code on
+  your computer) to write the skill. The skill is kept in the browser's storage and in the .zip
+  you download; nothing is shared.
 - **Update check (copies installed from GitHub only)** — once a day the popup asks GitHub's
   public releases page whether a newer SubVibe is out. Nothing about you is sent beyond what any
   web request carries (your IP address). Store installs don't do this; the store updates them.

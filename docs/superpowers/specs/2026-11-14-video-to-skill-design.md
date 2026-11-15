@@ -1,6 +1,6 @@
 # SubVibe Skill — turn a clip, or a set of clips, into a Claude skill
 
-Date: 2026-11-14 · Status: draft for the operator to read
+Date: 2026-11-14 · Status: v1 built 2026-11-15 (see "As built" at the end)
 
 ## Goal
 
@@ -119,3 +119,17 @@ adding a clip to an existing skill.
 1. Frame-change detection on a real 3Blue1Brown-style animation (constant motion) and a real chalkboard lecture
    (slow writing): too many frames or too few? Tune the threshold on both before building the page.
 2. LaTeX quality from vision on a handwritten board vs. clean slides, checked on five real frames each.
+
+## As built (v1, 2026-11-15)
+
+- Frames come from the stored recording on the skill page (a muted 8× playback through SV_SKILLFRAMES),
+  not during recording: no recording change, no toggle, and clips recorded before this work too.
+- Equations show as editable LaTeX text (KaTeX rendering not vendored yet).
+- Saved skills live in chrome.storage.local (`skill:<id>` + `skills` index) with the frames they use,
+  not a new IndexedDB store, so no database version bump.
+- Claude Code reads the frames through bridge v3 (`images` → `claude -p --input-format stream-json`);
+  a v2 bridge ignores them and the page says to rerun the installer.
+- Not built: "Add to Claude Code" (v1.1, needs its own security review), Rebuild, drag to reorder.
+- Verified 2026-11-15 in Chrome for Testing with the real Claude Code (Haiku 5.5): a 100 s 3Blue1Brown clip,
+  6 frames, 3 ideas with the matrices read from the frames, a Persian copy; the zip loaded by `claude -p`
+  as a project skill and answered from it.

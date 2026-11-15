@@ -28,6 +28,7 @@ then ask *"connect SubVibe to Claude Code"* and paste the line (or just the id) 
 
 What it does, and nothing else:
 - copies `bridge/subvibe-claude-host.pl` to `~/.subvibe/` with the path to your `claude` written in;
+- the host (version 3) also passes board frames to Claude Code for SubVibe skills;
 - writes `com.subvibe.claude.json` into the `NativeMessagingHosts` folder of each browser it finds (Chrome, Brave, Chromium, Edge; Firefox only with `--firefox`), allowing only SubVibe to start it. Running it again for another browser adds that browser's id instead of replacing the first.
 
 It needs no Node and no Python: the host is Perl, which macOS and Linux already have.

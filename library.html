@@ -127,6 +127,14 @@
     .ghead .cnt { color: var(--muted); font-size: 12.5px; }
     .ghead .rule { flex: 1; height: 1px; background: var(--border-soft); }
 
+    /* Skills made from clips (skill.html) */
+    .skrow { display: flex; align-items: center; gap: 12px; padding: 10px 14px; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; margin-bottom: 8px; }
+    .skrow .n { font: 600 14px/1.3 var(--mono); }
+    .skrow .m { color: var(--muted); font-size: 12.5px; }
+    .skrow .sp { flex: 1; }
+    .skrow button { border: 1px solid var(--border); background: var(--surface-2); color: var(--text); border-radius: 7px; padding: 6px 10px; font: 600 12px/1 var(--ui); cursor: pointer; }
+    .skrow button.x { color: var(--muted); }
+
     /* auto-responsive card grid: 3 → 6 columns as the screen widens */
     .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 20px; }
 
@@ -312,6 +320,10 @@
     <main class="canvas">
       <section id="viewVideos">
         <div class="metrics" id="libStats"></div>
+        <div class="group" id="skillsBox" hidden>
+          <div class="ghead"><span class="badge" style="background:#d1502e">SK</span><h2>Skills</h2><span class="cnt" id="skillsCnt"></span><span class="rule"></span></div>
+          <div id="skillsList"></div>
+        </div>
         <div id="content"></div>
         <p class="note" id="note"></p>
       </section>
