@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
 # Installs the SubVibe -> Claude Code bridge (a native messaging host) for the browsers
-# found on this Mac or Linux box: Chrome, Brave, Chromium, Edge and Firefox. Needs Claude Code installed and logged in; nothing else (the host is Perl,
+# found on this Mac or Linux box: Chrome, Brave, Chromium and Edge (Firefox with --firefox). Needs Claude Code installed and logged in; nothing else (the host is Perl,
 # which macOS and Linux already have). Run it again any time: it updates the host and
 # adds the extension id to the ones already allowed.
 #
 #   From the folder:    bash bridge/install.sh <extension-id>
 #   Without a folder:   curl -fsSL https://raw.githubusercontent.com/nuved/subvibe/<tag>/bridge/install.sh | bash -s -- --ref <tag> <extension-id>
+#   Firefox:            bash bridge/install.sh --firefox
 #   Remove it all:      bash bridge/install.sh --remove
 #
 # The popup (Keys -> Claude Code) shows the right line with this browser's id filled in.
@@ -18,12 +19,14 @@ GECKO_ID="subvibe@nimanou.com"
 RAW="${SUBVIBE_RAW:-https://raw.githubusercontent.com/nuved/subvibe}"
 REF="main"
 REMOVE=0
+FIREFOX_TOO=0
 IDS=()
 
 while [ $# -gt 0 ]; do
   case "$1" in
     --ref) REF="${2:-}"; shift 2 ;;
     --remove|--uninstall) REMOVE=1; shift ;;
+    --firefox) FIREFOX_TOO=1; shift ;;
     -h|--help) sed -n '2,13p' "${BASH_SOURCE[0]:-/dev/null}" 2>/dev/null || true; exit 0 ;;
     *)
       if [[ "$1" =~ ^[a-p]{32}$ ]]; then IDS+=("$1"); shift
@@ -57,7 +60,7 @@ if [ "$REMOVE" = 1 ]; then
   exit 0
 fi
 
-[ ${#IDS[@]} -gt 0 ] || { echo "usage: install.sh <extension-id>   (copy the whole line from the SubVibe popup: Keys -> Claude Code)" >&2; exit 2; }
+[ ${#IDS[@]} -gt 0 ] || [ "$FIREFOX_TOO" = 1 ] || { echo "usage: install.sh <extension-id>   (copy the whole line from the SubVibe popup: Keys -> Claude Code)" >&2; exit 2; }
 
 PERL=/usr/bin/perl
 [ -x "$PERL" ] || PERL="$(command -v perl || true)"
@@ -73,7 +76,10 @@ done
 
 # The host: next to this script when run from the folder, else fetched from the same tag.
 SRC=""
-HERE="$(cd "$(dirname "${BASH_SOURCE[0]:-.}")" 2>/dev/null && pwd || true)"
+# Under `curl | bash` BASH_SOURCE is empty (or "."), so the current folder must not count:
+# a file there named like the bridge would otherwise be installed instead of the download.
+HERE=""
+if [ -n "${BASH_SOURCE[0]:-}" ] && [ -f "${BASH_SOURCE[0]}" ]; then HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"; fi
 if [ -n "$HERE" ] && [ -f "$HERE/subvibe-claude-host.pl" ]; then
   SRC="$HERE/subvibe-claude-host.pl"
 else
@@ -85,14 +91,14 @@ head -1 "$SRC" | grep -q '^#!/usr/bin/perl' && grep -q '__CLAUDE_BIN__' "$SRC" &
 
 mkdir -p "$HOST_DIR"
 TMP_HOST="$HOST_FILE.new"
-CLAUDE_BIN="$CLAUDE_BIN" "$PERL" -pe 's{^#!/usr/bin/perl}{#!'"$PERL"'} if $. == 1; s{__CLAUDE_BIN__}{$ENV{CLAUDE_BIN}}g' "$SRC" > "$TMP_HOST"
+CLAUDE_BIN="$CLAUDE_BIN" PERLBIN="$PERL" "$PERL" -pe 's{^#!/usr/bin/perl}{#!$ENV{PERLBIN}} if $. == 1; s{__CLAUDE_BIN__}{$ENV{CLAUDE_BIN}}g' "$SRC" > "$TMP_HOST"
 chmod 755 "$TMP_HOST"
 mv -f "$TMP_HOST" "$HOST_FILE"
 rm -f "$HOST_DIR/subvibe-claude-host.mjs"   # the Node bridge this one replaces
 
 # Write (or update) one browser's manifest, keeping every id already allowed there.
 write_manifest() { # $1 = file, $2 = chromium|firefox
-  IDLIST="${IDS[*]}" KIND="$2" HOSTF="$HOST_FILE" NAME="$HOST_NAME" GECKO="$GECKO_ID" "$PERL" -MJSON::PP -e '
+  IDLIST="${IDS[*]:-}" KIND="$2" HOSTF="$HOST_FILE" NAME="$HOST_NAME" GECKO="$GECKO_ID" "$PERL" -MJSON::PP -e '
     my ($f) = @ARGV; my $old = {};
     if (open my $fh, "<", $f) { local $/; $old = eval { decode_json(<$fh>) } || {}; }
     my $m = { name => $ENV{NAME}, description => "SubVibe bridge to Claude Code on this computer (translate with your own Claude subscription)", path => $ENV{HOSTF}, type => "stdio" };
@@ -107,11 +113,13 @@ write_manifest() { # $1 = file, $2 = chromium|firefox
 
 N=0
 for B in "${CHROMIUMS[@]}"; do
-  [ -d "$B" ] || continue
+  [ ${#IDS[@]} -gt 0 ] && [ -d "$B" ] || continue
   mkdir -p "$B/NativeMessagingHosts"; write_manifest "$B/NativeMessagingHosts/$HOST_NAME.json" chromium
   echo "browser: $B"; N=$((N + 1))
 done
-if [ -d "$FIREFOX" ]; then
+# Firefox only when asked (the Firefox build's popup adds --firefox): its manifest names the
+# add-on by id, so writing it for a Chrome user would only widen who may start the bridge.
+if [ "$FIREFOX_TOO" = 1 ] && [ -d "$FIREFOX" ]; then
   mkdir -p "$FFHOSTS"; write_manifest "$FFHOSTS/$HOST_NAME.json" firefox
   echo "browser: $FIREFOX (Firefox)"; N=$((N + 1))
 fi

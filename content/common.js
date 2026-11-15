@@ -551,7 +551,7 @@
     if (keyFix) {
       const b = document.createElement("button");
       b.type = "button"; b.className = "copilot-subs__keys"; b.textContent = "Open Keys";
-      b.addEventListener("click", (ev) => { ev.stopPropagation(); ev.preventDefault(); send({ type: "OPEN_KEYS" }).catch(() => {}); });
+      b.addEventListener("click", (ev) => { ev.stopPropagation(); ev.preventDefault(); if (ev.isTrusted) send({ type: "OPEN_KEYS" }).catch(() => {}); });
       s.append(" ", b);
     }
     if (text) {
@@ -2569,7 +2569,7 @@
       const snap = mk("button", "wt-sheet wt-snap", "Frame + " + (ctx.n === 1 ? "this chunk" : ctx.n + " chunks")); snap.type = "button";
       snap.title = "Capture this video frame as a Shot, with the chunk's sentences, translation, grammar and words under it";
       snap.addEventListener("click", async (ev) => {
-        ev.stopPropagation();
+        ev.stopPropagation(); if (!ev.isTrusted) return; // a page script can't take screenshots or spend explain calls
         // Protected video needs a screenshot of the tab, which Chrome allows only after a yes
         // (capture-permission.html) or ⌥⇧F. Once refused, this button asks for the yes; a press
         // after it was given snaps as usual.
@@ -4231,7 +4231,7 @@
   // Full cue list / subtitle-file URL captured by subs-intercept.js (MAIN world).
   window.addEventListener("message", (e) => {
     const d = e.data;
-    if (!d || !d.__copilotSubs) return;
+    if (!d || !d.__copilotSubs || e.source !== window) return; // our MAIN-world sniffer, not an iframe (an ad) posting to top
     if (d.type === "SUBS_CUES") onInterceptedCues(d.cues);          // parsed full cue list (legacy path)
     else if (d.type === "SUBS_RESET") { dropInterceptedCues(); schedule(); } // live channel switched → drop the previous channel's cues + restart fresh
     else if (d.type === "SUBS_URL") { dbgSub.spotted = "…" + String(d.url).replace(/\?.*/, "").slice(-34); fetchSubsByUrl(d.url); } // discovered subtitle URL

@@ -1,6 +1,6 @@
  # SubVibe — Privacy Policy
 
-_Last updated: 6 October 2026_
+_Last updated: 15 November 2026_
 
 SubVibe is a browser extension that overlays AI‑generated subtitles (translated or
 same‑language) on streaming video, and can optionally speak the translation (Dub Mode).
@@ -61,7 +61,8 @@ to the provider you selected, authenticated with **your** API key:
   text goes to a small program on your own computer (`~/.subvibe/`), which hands it to the
   Claude Code CLI you are logged into, and Claude Code sends it to Anthropic under your Claude
   account. Each call adds one line (model, token counts, time) to `~/.subvibe/bridge.log` on your
-  computer; the text itself isn't logged.
+  computer; the text you translate isn't logged, though a failed call's line can quote
+  Claude Code's error message.
 
 This data is processed under the provider’s own API data‑usage policy:
 [OpenAI](https://openai.com/policies/), [Anthropic](https://www.anthropic.com/legal/privacy),
@@ -122,8 +123,12 @@ explains a chunk, the tips are shared back so the next learner gets them for fre
   it, this permission does nothing.
 - **Screenshots of any site (optional, asked only when you press "Allow screenshots")** — lets
   *Frame + this chunk* screenshot the tab on Netflix and other protected players. Chrome names it
-  "Read and change all your data on all websites"; SubVibe uses it only to take a screenshot when
-  you press one of its buttons or shortcuts. You can take it back on the same page.
+  "Read and change all your data on all websites". The browser grants exactly that, but SubVibe
+  uses it only to take a screenshot when you press one of its buttons or shortcuts, and never
+  fetches local-network addresses with it. You can take it back on the same page.
+- **Update check (copies installed from GitHub only)** — once a day the popup asks GitHub's
+  public releases page whether a newer SubVibe is out. Nothing about you is sent beyond what any
+  web request carries (your IP address). Store installs don't do this; the store updates them.
 
 ## Contact
 Questions or requests: support@nimanou.com

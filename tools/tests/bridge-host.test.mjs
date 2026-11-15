@@ -15,7 +15,7 @@ const fake = path.join(home, "fake-claude");
 fs.writeFileSync(fake, `#!/usr/bin/perl
 binmode STDIN; binmode STDOUT;
 if ($ARGV[0] eq "--version") { print "9.9.9 (Claude Code)\\n"; exit 0 }
-my %a; for (my $i = 0; $i < @ARGV; $i++) { $a{$ARGV[$i]} = $ARGV[$i + 1] if $ARGV[$i] =~ /^--/ }
+my %a; for (my $i = 0; $i < @ARGV; $i++) { if ($ARGV[$i] =~ /^(--[a-z-]+)=(.*)$/s) { $a{$1} = $2 } elsif ($ARGV[$i] =~ /^--/) { $a{$ARGV[$i]} = $ARGV[$i + 1] } }
 if (($a{"--model"} // "") eq "no-such-model") { print STDERR "There's an issue with the selected model (no-such-model).\\n"; exit 1 }
 local $/; my $in = <STDIN>;
 if ($in =~ /SLEEP/) { sleep 60 }

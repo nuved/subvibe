@@ -54,4 +54,8 @@ test("installCommand: a store install fetches the installer from its own version
   assert.equal(C.installCommand(id, "1330.6.0", false),
     "curl -fsSL https://raw.githubusercontent.com/nuved/subvibe/v1330.6.0/bridge/install.sh | bash -s -- --ref v1330.6.0 " + id);
   assert.equal(C.installCommand(id, "", true), "bash bridge/install.sh " + id);
+  // Firefox's id is its gecko id; the installer gets --firefox instead (an id would be refused).
+  assert.equal(C.installCommand("subvibe@nimanou.com", "1330.6.0", false),
+    "curl -fsSL https://raw.githubusercontent.com/nuved/subvibe/v1330.6.0/bridge/install.sh | bash -s -- --ref v1330.6.0 --firefox");
+  assert.equal(C.installCommand("subvibe@nimanou.com", "", true), "bash bridge/install.sh --firefox");
 });

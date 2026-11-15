@@ -134,12 +134,12 @@ sub chat {
   my @args = ("-p", "--output-format", "json", "--no-session-persistence", "--tools", "",
     "--strict-mcp-config", "--mcp-config", '{"mcpServers":{}}', "--setting-sources", "project");
   my $system = str($msg->{system});
-  push @args, "--system-prompt", $system if $system =~ /\S/;
+  push @args, "--system-prompt=$system" if $system =~ /\S/;
   my $model = str($msg->{model}); $model =~ s/^\s+|\s+$//g;
-  push @args, "--model", $model if $model =~ /^[a-z0-9][a-z0-9.-]*$/i;
-  push @args, "--json-schema", JSON::PP->new->canonical->encode($msg->{schema}) if ref $msg->{schema} eq "HASH";
+  push @args, "--model=$model" if $model =~ /^[a-z0-9][a-z0-9.-]*$/i;
+  push @args, "--json-schema=" . JSON::PP->new->canonical->encode($msg->{schema}) if ref $msg->{schema} eq "HASH";
   my $effort = str($msg->{effort});
-  push @args, "--effort", $effort if $effort =~ /^(low|medium|high|max)$/;
+  push @args, "--effort=$effort" if $effort =~ /^(low|medium|high|max)$/;
   my $secs = ($msg->{maxSeconds} // 0) =~ /^\d+(\.\d+)?$/ ? $msg->{maxSeconds} : 0;
   my $timeout = $secs ? $secs : 180;
   $timeout = 20 if $timeout < 20;
@@ -149,9 +149,11 @@ sub chat {
   utf8::encode($_) for @args;
   my $t0 = time;
   my $r = run(\@args, $bytes, $timeout);
-  # Unknown --model on this plan/version -> exit != 0 with a hint; retry on the plan's default once.
-  if ($r->{code} != 0 && length $model && ($r->{err} . $r->{out}) =~ /model/i) {
-    my @plain; for (my $i = 0; $i < @args; $i++) { if ($args[$i] eq "--model") { $i++; next } push @plain, $args[$i] }
+  # Unknown --model on this plan/version -> exit != 0 and a message about the model;
+  # retry on the plan's default once. Only for that message, not any failure that says "model".
+  if ($r->{code} != 0 && length $model
+      && ($r->{err} . " " . $r->{out}) =~ /(invalid|unknown|unsupported|not (found|available|supported)|no access)[^.\n]{0,40}\bmodel|\bmodel\b[^.\n]{0,60}(invalid|unknown|unsupported|not (found|available|supported|exist)|no access)|issue with the selected model|unrecognized_model/i) {
+    my @plain = grep { !/^--model=/ } @args;
     $r = run(\@plain, $bytes, $timeout);
   }
   if ($r->{code} != 0 && $r->{out} !~ /\S/) {
