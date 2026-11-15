@@ -19,7 +19,7 @@ this file, next to `subvibe-claude-host.pl`). It needs nothing but Perl, which m
 2. Run the installer from this plugin's folder with the id:
    `bash "<plugin folder>/install.sh" <id>`
    It copies the bridge to `~/.subvibe/`, writes `com.subvibe.claude.json` for each browser it finds
-   (Chrome, Brave, Chromium, Edge, Firefox) and prints what it did. Show the user its output.
+   (Chrome, Brave, Chromium, Edge; Firefox when the line ends in `--firefox`) and prints what it did. Show the user its output.
 3. If it fails, read the error out to the user; each one says what to do (Claude Code not logged
    in, no Perl, a bad id). Don't edit the files it writes by hand.
 4. Tell the user: in SubVibe, **Keys → Claude Code → Test**. It should say "Connected". Then pick

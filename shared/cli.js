@@ -48,10 +48,14 @@
   // The line the popup's Copy gives. A folder install (unpacked) runs the script it has;
   // any other install fetches it from the tag of its own version, so a later push can't
   // change what an older SubVibe installs.
+  // Firefox ids look like an e-mail (subvibe@nimanou.com); the installer is told to write
+  // Firefox's manifest then, and passes no id (Firefox's manifest names the add-on itself).
   function installCommand(id, version, unpacked) {
-    if (unpacked) return "bash bridge/install.sh " + id;
+    const ff = /@/.test(String(id || ""));
+    const tail = ff ? "--firefox" : id;
+    if (unpacked) return "bash bridge/install.sh " + tail;
     const tag = "v" + String(version || "").replace(/^v/, "");
-    return "curl -fsSL https://raw.githubusercontent.com/nuved/subvibe/" + tag + "/bridge/install.sh | bash -s -- --ref " + tag + " " + id;
+    return "curl -fsSL https://raw.githubusercontent.com/nuved/subvibe/" + tag + "/bridge/install.sh | bash -s -- --ref " + tag + " " + tail;
   }
 
   g.SV_CLI = { HOST, MODELS, cliModel, parseEnvelope, connectError, installCommand };

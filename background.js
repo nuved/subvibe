@@ -1796,6 +1796,17 @@ async function openKeys(tab) {
   try { await chrome.action.openPopup(tab && tab.windowId != null ? { windowId: tab.windowId } : undefined); return { ok: true, how: "popup" }; } catch (e) {}
   try { await chrome.tabs.create({ url: chrome.runtime.getURL("popup.html"), index: tab && tab.index != null ? tab.index + 1 : undefined }); return { ok: true, how: "tab" }; } catch (e) { return { ok: false }; }
 }
+// A URL a page handed us is fetched only when it is a public http(s) address.
+function publicWebUrl(u) {
+  let x; try { x = new URL(String(u)); } catch (e) { return false; }
+  if (x.protocol !== "https:" && x.protocol !== "http:") return false;
+  const h = x.hostname.toLowerCase().replace(/^\[|\]$/g, "");
+  if (!h || h === "localhost" || /\.(localhost|local|internal|lan|home|arpa)$/.test(h) || !h.includes(".") && !h.includes(":")) return false;
+  const v4 = h.match(/^(\d+)\.(\d+)\.(\d+)\.(\d+)$/);
+  if (v4) { const [a, b] = [+v4[1], +v4[2]]; if (a === 10 || a === 127 || a === 0 || a >= 224 || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 100 && b >= 64 && b <= 127)) return false; }
+  if (h.includes(":") && (/^(::1?|fe[89ab]|f[cd]|::ffff:)/i.test(h))) return false;
+  return true;
+}
 // captureVisibleTab needs activeTab (a click on the SubVibe icon, a SubVibe shortcut or the
 // context menu, on this tab) or the optional <all_urls> origin. A click on an in-page button
 // grants neither, so a refusal there is "grant": the page offers capture-permission.html.
@@ -1820,33 +1831,6 @@ function frameSharpness(bmp) {
   let s = 0, s2 = 0, n = 0;
   for (let y = 1; y < H - 1; y++) for (let x = 1; x < W - 1; x++) { const i = y * W + x, l = 4 * g[i] - g[i - 1] - g[i + 1] - g[i - W] - g[i + W]; s += l; s2 += l * l; n++; }
   return Math.round(s2 / n - (s / n) * (s / n));
-}
-async function sceneFrame(msg, sender) {
-  const tab = sender && sender.tab; if (!tab || tab.id == null) return { ok: false, error: "no-tab" };
-  const base = String(msg.base || ""), k = msg.k | 0; if (!base) return { ok: false, error: "empty" };
-  const key = "frame:" + base + ":" + k;
-  const have = await idbVocabGet(key);
-  // A retry (the first frame was soft) shoots again and keeps the sharper of the two; any other call returns what is kept.
-  if (have && have.d && !(msg.retry && have.sharp != null)) return { ok: true, k, frame: have.d, sharp: have.sharp, cached: true };
-  let live = null; try { live = await chrome.tabs.get(tab.id); } catch (e) {}
-  if (!live || !live.active) return { ok: false, error: "not-visible" };
-  // captureVisibleTab needs activeTab, which the user grants for this tab by opening the popup once
-  // (or pressing a SubVibe shortcut) — a plain host permission is not enough. Until then: "grant".
-  let shot = null; try { shot = await chrome.tabs.captureVisibleTab(tab.windowId, { format: "jpeg", quality: 88 }); } catch (e) { return { ok: false, error: captureErr(e) }; }
-  if (!shot) return { ok: false, error: "capture" };
-  const bmp = await createImageBitmap(await (await fetch(shot)).blob());
-  const dpr = +msg.dpr || 1, r = msg.rect || { x: 0, y: 0, w: bmp.width / dpr, h: bmp.height / dpr };
-  const sx = Math.max(0, Math.round(r.x * dpr)), sy = Math.max(0, Math.round(r.y * dpr));
-  const sw = Math.max(8, Math.min(bmp.width - sx, Math.round(r.w * dpr))), sh = Math.max(8, Math.min(bmp.height - sy, Math.round(r.h * dpr)));
-  const scale = Math.min(1, FRAME_W / sw);
-  const c = new OffscreenCanvas(Math.max(8, Math.round(sw * scale)), Math.max(8, Math.round(sh * scale)));
-  c.getContext("2d").drawImage(bmp, sx, sy, sw, sh, 0, 0, c.width, c.height);
-  const blob = await c.convertToBlob({ type: "image/jpeg", quality: 0.74 });
-  const d = await new Promise((res) => { const fr = new FileReader(); fr.onload = () => res(fr.result); fr.readAsDataURL(blob); });
-  let sharp = 0; try { sharp = frameSharpness(bmp); } catch (e) { sharp = 0; }
-  if (have && have.d && have.sharp != null && have.sharp >= sharp) return { ok: true, k, frame: have.d, sharp: have.sharp, kept: true }; // the first shot was the better one
-  await idbVocabPut(key, { base, k, ms: +msg.ms || 0, at: Date.now(), d, sharp });
-  return { ok: true, k, frame: d, sharp };
 }
 async function sceneFrames(msg) {
   const base = String(msg.base || ""), ks = (Array.isArray(msg.ks) ? msg.ks : []).map((x) => x | 0).slice(0, 12);
@@ -2824,8 +2808,16 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           // this cross-origin GET is CORS-exempt, unlike a content-script fetch.
           // Returns raw text; the content script parses it (the worker, being a
           // service worker, has no DOMParser).
+          // The URL comes from the page, so it's held to what a subtitle file can be: a public
+          // http(s) address. Never localhost, the LAN or another scheme, whatever the page asks
+          // (the optional <all_urls> screenshot grant would otherwise let it read them).
+          if (!publicWebUrl(msg.url)) { sendResponse({ error: "not a subtitle address" }); break; }
           try {
             const r = await fetch(msg.url, { credentials: "omit" });
+            // A public address can redirect into the LAN; the final one is checked too, and its
+            // body never goes back to the page. (A name that resolves to a LAN address can't be
+            // told apart from here; that read stays possible, without cookies.)
+            if (r.url && !publicWebUrl(r.url)) { sendResponse({ error: "not a subtitle address" }); break; }
             sendResponse({ ok: r.ok, status: r.status, text: await r.text() });
           } catch (e) {
             sendResponse({ error: String((e && e.message) || e) });
@@ -3591,7 +3583,6 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         case "SNAP_VIA_CAPTURE": try { sendResponse(await snapViaCapture(sender && sender.tab)); } catch (e2) { sendResponse({ ok: false, error: String((e2 && e2.message) || e2) }); } break; // the page asks for the screen route (protected video draws black)
         case "OPEN_KEYS": sendResponse(await openKeys(sender && sender.tab)); break;
         case "CAPTURE_PERM": sendResponse(await capturePerm(!!msg.open)); break;
-        case "SCENE_FRAME": try { sendResponse(await sceneFrame(msg, sender)); } catch (e2) { sendResponse({ ok: false, error: String((e2 && e2.message) || e2) }); } break;
         case "SCENE_FRAMES": try { sendResponse(await sceneFrames(msg)); } catch (e2) { sendResponse({ ok: false, error: String((e2 && e2.message) || e2) }); } break;
         case "STORY_RECAP": try { sendResponse(await storyRecap(msg)); } catch (e2) { sendResponse({ ok: false, error: String((e2 && e2.message) || e2) }); } break;
         case "DOSSIER": { // the board asks once per video, before any explanation
