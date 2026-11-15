@@ -281,16 +281,6 @@ el("apiKey").addEventListener("input", () => {
 });
 let termsT;
 el("keepTerms").addEventListener("input", () => { clearTimeout(termsT); termsT = setTimeout(() => persist({ keepTerms: el("keepTerms").value }), 400); });
-el("verify").addEventListener("click", async () => {
-  const key = el("apiKey").value.trim();
-  if (!key) return setKeyStatus("Paste your key first.", "warn");
-  setKeyStatus("Checking…", "");
-  const r = await chrome.runtime.sendMessage({ type: "VERIFY_KEY", apiKey: key }).catch(() => null);
-  keyVerifyFailed = !(r && r.ok);
-  if (r && r.ok) { setKeyStatus("Key works ✓ — you're all set.", "ok"); updateSetupHero(liveKeyInputs()); }
-  else setKeyStatus("Key rejected" + (r && r.status ? " (HTTP " + r.status + ")" : "") + " — check it and try again.", "err");
-  refreshKeyDot();
-});
 
 // ── Claude Code on this Mac (the native-messaging bridge, bridge/) ──────────
 let cliBridgeFailed = false;
@@ -339,16 +329,6 @@ el("anthropicKey").addEventListener("input", () => {
   updateProviderAvailability();
   anthropicKeyT = setTimeout(() => persist({ anthropicKey: el("anthropicKey").value.trim() }), 400);
 });
-el("verifyAnthropic").addEventListener("click", async () => {
-  const key = el("anthropicKey").value.trim();
-  if (!key) return setAnthropicKeyStatus("Paste your key first.", "warn");
-  setAnthropicKeyStatus("Checking…", "");
-  const r = await chrome.runtime.sendMessage({ type: "VERIFY_ANTHROPIC", apiKey: key }).catch(() => null);
-  anthropicKeyVerifyFailed = !(r && r.ok);
-  if (r && r.ok) { setAnthropicKeyStatus("Key works ✓ — you're all set.", "ok"); updateSetupHero(liveKeyInputs()); }
-  else setAnthropicKeyStatus("Key rejected" + (r && r.status ? " (HTTP " + r.status + ")" : "") + " — check it and try again.", "err");
-  refreshAnthropicKeyDot();
-});
 
 // ── Gemini API key (TTS/dub provider) ────────────────────────────────────────
 function setGeminiKeyStatus(text, cls) { const s = el("geminiKeyStatus"); s.textContent = text; s.className = cls || ""; }
@@ -368,16 +348,68 @@ el("geminiKey").addEventListener("input", () => {
   updateProviderAvailability();
   geminiKeyT = setTimeout(() => persist({ geminiKey: el("geminiKey").value.trim() }), 400);
 });
-el("verifyGemini").addEventListener("click", async () => {
-  const key = el("geminiKey").value.trim();
-  if (!key) return setGeminiKeyStatus("Paste your key first.", "warn");
-  setGeminiKeyStatus("Checking…", "");
-  const r = await chrome.runtime.sendMessage({ type: "VERIFY_GEMINI", apiKey: key }).catch(() => null);
-  geminiKeyVerifyFailed = !(r && r.ok);
-  if (r && r.ok) { setGeminiKeyStatus("Key works ✓ — you're all set.", "ok"); updateSetupHero(liveKeyInputs()); }
-  else setGeminiKeyStatus("Key rejected" + (r && r.status ? " (HTTP " + r.status + ")" : "") + " — check it and try again.", "err");
-  refreshGeminiKeyDot();
-});
+
+// ── Key checks: one real call per provider (background verifyKey) ───────────
+// The answer is a plain sentence ("The key works, but the OpenAI account has no
+// credit left…"), kept in keyChecks so it — and the dot's colour — is still there
+// the next time the popup opens. A check older than a day re-runs by itself.
+const KEY_CHECK = {
+  openai: { input: "apiKey", btn: "verify", msg: "VERIFY_KEY", status: setKeyStatus, fail: (v) => { keyVerifyFailed = v; }, dot: () => refreshKeyDot() },
+  claude: { input: "anthropicKey", btn: "verifyAnthropic", msg: "VERIFY_ANTHROPIC", status: (t, c) => setAnthropicKeyStatus(t, c), fail: (v) => { anthropicKeyVerifyFailed = v; }, dot: () => refreshAnthropicKeyDot() },
+  gemini: { input: "geminiKey", btn: "verifyGemini", msg: "VERIFY_GEMINI", status: (t, c) => setGeminiKeyStatus(t, c), fail: (v) => { geminiKeyVerifyFailed = v; }, dot: () => refreshGeminiKeyDot() },
+};
+const CLAUDE_LABEL = { "claude-haiku-5-5": "Haiku 5.5", "claude-sonnet-5-5": "Sonnet 5.5", "claude-opus-5-5": "Opus 5.5", "claude-fable-5-2": "Fable 5.2" };
+function checkedWhen(ts) {
+  const d = new Date(ts), now = new Date();
+  const hm = d.toTimeString().slice(0, 5);
+  if (d.toDateString() === now.toDateString()) return "today " + hm;
+  if (new Date(now - 864e5).toDateString() === d.toDateString()) return "yesterday " + hm;
+  return d.toLocaleDateString() + " " + hm;
+}
+function showKeyCheck(provider, c) {
+  const k = KEY_CHECK[provider];
+  const key = el(k.input).value.trim();
+  if (!c || !key || c.tail !== key.slice(-4)) return false; // a check of an older key says nothing about this one
+  k.fail(!c.ok); k.dot();
+  const when = " · checked " + checkedWhen(c.ts);
+  if (c.ok) {
+    const what = provider === "claude" ? "Works with " + (CLAUDE_LABEL[c.model] || c.model) : provider === "openai" ? "Works" : "Works for Live and the dub voices";
+    k.status(what + " ✓" + when, "ok");
+  } else k.status((c.message || "This key didn't work.") + when, "err");
+  if (provider === "claude") markClaudeModels(c.models);
+  return true;
+}
+// Models the Anthropic key can't see get greyed out in the picker ("not on this key").
+function markClaudeModels(ids) {
+  for (const b of document.querySelectorAll("#claudeModelRow .segopt")) {
+    const off = Array.isArray(ids) && ids.length > 0 && !ids.includes(b.dataset.model);
+    b.classList.toggle("nokey", off);
+    b.title = off ? "Not on this key — the Anthropic account doesn't list " + (CLAUDE_LABEL[b.dataset.model] || b.dataset.model) : "";
+  }
+}
+async function runKeyCheck(provider, quiet) {
+  const k = KEY_CHECK[provider];
+  const key = el(k.input).value.trim();
+  if (!key) { if (!quiet) k.status("Paste your key first.", "warn"); return; }
+  if (!quiet) k.status("Checking…", "");
+  const r = await chrome.runtime.sendMessage({ type: k.msg, apiKey: key, model: provider === "claude" ? claudeModelNow() : undefined }).catch(() => null);
+  if (!r) { if (!quiet) k.status("SubVibe's background didn't answer. Reload the extension and try again.", "err"); return; }
+  if (r.kind === "offline") { if (!quiet) k.status(r.message, "warn"); return; }
+  const { keyChecks = {} } = await chrome.storage.local.get("keyChecks");
+  showKeyCheck(provider, keyChecks[provider]);
+  if (r.ok) updateSetupHero(liveKeyInputs());
+}
+for (const [provider, k] of Object.entries(KEY_CHECK)) el(k.btn).addEventListener("click", () => runKeyCheck(provider, false));
+async function hydrateKeyChecks() {
+  const { keyChecks = {} } = await chrome.storage.local.get("keyChecks");
+  for (const provider of Object.keys(KEY_CHECK)) {
+    const c = keyChecks[provider];
+    const shown = showKeyCheck(provider, c);
+    const stale = !shown || Date.now() - c.ts > 864e5;
+    if (el(KEY_CHECK[provider].input).value.trim() && stale) runKeyCheck(provider, true); // once a day, silently
+  }
+}
+
 
 // ── TMDb key (optional) — cast photos, character names, episode info ─────────
 // Optional on purpose: it is NOT in KEY_PROVIDERS, so an empty box never forces
@@ -453,7 +485,7 @@ function updateClaudeModelUI() {
   for (const b of row.querySelectorAll(".segopt")) b.classList.toggle("on", b.dataset.model === claudeModelNow());
 }
 for (const b of document.querySelectorAll("#claudeModelRow .segopt")) {
-  b.addEventListener("click", () => { state.claudeModel = b.dataset.model; persist({ claudeModel: state.claudeModel }); updateClaudeModelUI(); });
+  b.addEventListener("click", () => { state.claudeModel = b.dataset.model; persist({ claudeModel: state.claudeModel }); updateClaudeModelUI(); if (el("translationProvider").value === "claude" && el("anthropicKey").value.trim()) runKeyCheck("claude", false); });
 }
 
 // ── TTS engine select (dub voice provider) ───────────────────────────────────
@@ -2188,6 +2220,7 @@ async function load() {
   refreshKeyDot();
   refreshAnthropicKeyDot();
   refreshGeminiKeyDot();
+  hydrateKeyChecks();
   updateProviderAvailability();
   buildVoiceSelect();
   el("dubVoice").value = state.dubVoice || "marin";

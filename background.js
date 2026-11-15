@@ -11,7 +11,7 @@
 // exists); the Firefox build runs it as an EVENT PAGE (importScripts is a
 // worker-only API) where build.sh lists these files in background.scripts
 // instead — same globalThis globals either way, so guard rather than crash.
-if (typeof importScripts === "function") importScripts("shared/pricing.js", "shared/leitner.js", "shared/stopwords.js", "shared/vocab.js", "shared/simplify.js", "shared/shot.js", "shared/cli.js", "shared/dossier.js", "shared/tmdb.js");
+if (typeof importScripts === "function") importScripts("shared/pricing.js", "shared/leitner.js", "shared/stopwords.js", "shared/vocab.js", "shared/simplify.js", "shared/shot.js", "shared/cli.js", "shared/dossier.js", "shared/tmdb.js", "shared/keycheck.js");
 
 const OPENAI_CHAT = "https://api.openai.com/v1/chat/completions";
 const TRANSLATE_MODEL = "gpt-4o-mini";
@@ -708,6 +708,53 @@ function retryAfterMs(res) {
   return Math.round(Math.min(isFinite(s) && s > 0 ? s : 4, 25) * 1000);
 }
 
+// The Keys tab's Check (VERIFY_* messages) and the popup's once-a-day re-check.
+async function verifyKey(provider, key, model) {
+  const out = { ok: false, provider, ts: Date.now() };
+  try {
+    if (provider === "openai") {
+      const r = await fetch(OPENAI_CHAT, { method: "POST", headers: { Authorization: "Bearer " + key, "Content-Type": "application/json" },
+        body: JSON.stringify({ model: TRANSLATE_MODEL, max_tokens: 1, messages: [{ role: "user", content: "hi" }] }) });
+      out.status = r.status; out.model = TRANSLATE_MODEL;
+      if (r.ok) out.ok = true; else { const t = await r.text(); Object.assign(out, SV_KEYCHECK.explain("openai", r.status, t, TRANSLATE_MODEL)); }
+    } else if (provider === "claude") {
+      const h = { "x-api-key": key, "anthropic-version": ANTHROPIC_VERSION, "anthropic-dangerous-direct-browser-access": "true" };
+      const lr = await fetch("https://api.anthropic.com/v1/models?limit=100", { headers: h });
+      if (!lr.ok) { out.status = lr.status; Object.assign(out, SV_KEYCHECK.explain("claude", lr.status, await lr.text())); }
+      else {
+        try { out.models = ((await lr.json()).data || []).map((m) => m && m.id).filter(Boolean); } catch (e) { out.models = null; }
+        const m = String(model || "claude-sonnet-5-5");
+        const body = { model: m, max_tokens: 1, messages: [{ role: "user", content: "hi" }] };
+        if (!/haiku/.test(m)) body.thinking = { type: "disabled" }; // same rule as translateChunkClaude
+        const r = await fetch(ANTHROPIC_MESSAGES, { method: "POST", headers: { ...h, "content-type": "application/json" }, body: JSON.stringify(body) });
+        out.status = r.status; out.model = m;
+        if (r.ok) out.ok = true; else Object.assign(out, SV_KEYCHECK.explain("claude", r.status, await r.text(), m));
+      }
+    } else {
+      const r = await fetch(GEMINI_MODELS, { headers: { "x-goog-api-key": key } });
+      out.status = r.status;
+      if (r.ok) out.ok = true; else Object.assign(out, SV_KEYCHECK.explain("gemini", r.status, await r.text()));
+    }
+  } catch (e) {
+    out.kind = "offline"; out.message = "Couldn't reach " + SV_KEYCHECK.NAME[provider] + ". Check the internet connection and try again.";
+  }
+  // The popup re-checks all three keys at once: chain the read-modify-write so
+  // one provider's result never overwrites another's.
+  if (out.kind !== "offline") await (keyCheckSave = keyCheckSave.then(async () => {
+    const { keyChecks = {} } = await chrome.storage.local.get("keyChecks");
+    keyChecks[provider] = { tail: key.slice(-4), ok: out.ok, kind: out.kind || "", message: out.message || "", model: out.model || "", models: out.models || keyChecks[provider]?.models || null, ts: out.ts };
+    await chrome.storage.local.set({ keyChecks });
+  }).catch(() => {}));
+  return out;
+}
+let keyCheckSave = Promise.resolve();
+
+// A failed provider call as one plain sentence (shared/keycheck.js). A 429 that is
+// really "no credit left" stops at once instead of burning three retries and then
+// telling the user "rate limited"; only a real rate limit or outage retries.
+const apiKind = (provider, status, body, model) => SV_KEYCHECK.explain(provider, status, body, model).kind;
+const apiError = (provider, status, body, model) => new Error(SV_KEYCHECK.explain(provider, status, body, model).message);
+
 async function translateChunk(lines, source, target, apiKey, context, keepTerms, keepNames, model, kind) {
   const userPayload = context && context.length ? { count: lines.length, context, lines } : { count: lines.length, lines };
   const body = {
@@ -746,15 +793,11 @@ async function translateChunk(lines, source, target, apiKey, context, keepTerms,
       };
     }
     lastStatus = res.status; lastBody = txt;
-    if (!TRANSIENT_HTTP.has(res.status)) break; // permanent (e.g. 401 bad key) → don't waste retries
+    if (!TRANSIENT_HTTP.has(res.status) || !SV_KEYCHECK.transient(apiKind("openai", res.status, txt))) break; // permanent (bad key, no credit) → don't waste retries
   }
   // NEVER surface the raw body: OpenAI's 5xx come back as a Cloudflare HTML page —
-  // that's what dumped the wall of <!DOCTYPE html> into the overlay.
-  const detail = lastStatus >= 500 ? "OpenAI is temporarily unavailable — retrying"
-    : lastStatus === 429 ? "rate limited by OpenAI"
-    : /^\s*<(?:!doctype|html|\?xml)/i.test(lastBody || "") ? "unexpected non-JSON response"
-    : (lastBody || "").replace(/\s+/g, " ").slice(0, 140);
-  throw new Error(`OpenAI ${lastStatus}: ${detail}`);
+  // keycheck never quotes HTML.
+  throw apiError("openai", lastStatus, lastBody, TRANSLATE_MODEL);
 }
 
 // Claude (Anthropic) translate path — same systemPrompt(...) as OpenAI (so
@@ -823,13 +866,9 @@ async function translateChunkClaude(lines, source, target, apiKey, context, keep
       delete body.output_config;
       continue;
     }
-    if (!TRANSIENT_HTTP.has(res.status)) break; // permanent (e.g. 401 bad key) → don't waste retries
+    if (!TRANSIENT_HTTP.has(res.status) || !SV_KEYCHECK.transient(apiKind("claude", res.status, txt))) break; // permanent (bad key, no credit) → don't waste retries
   }
-  const detail = lastStatus >= 500 ? "Claude is temporarily unavailable — retrying"
-    : lastStatus === 429 ? "rate limited by Anthropic"
-    : /^\s*<(?:!doctype|html|\?xml)/i.test(lastBody || "") ? "unexpected non-JSON response"
-    : (lastBody || "").replace(/\s+/g, " ").slice(0, 140);
-  throw new Error(`Claude ${lastStatus}: ${detail}`);
+  throw apiError("claude", lastStatus, lastBody, model);
 }
 
 // Three translation engines: "openai" and "claude" over the user's API key,
@@ -1958,14 +1997,9 @@ async function llmJSON(system, userPayload, schema, opts) {
       delete body.output_config;
       continue;
     }
-    if (!TRANSIENT_HTTP.has(res.status)) break;
+    if (!TRANSIENT_HTTP.has(res.status) || !SV_KEYCHECK.transient(apiKind(provider, res.status, txt))) break;
   }
-  const who = provider === "claude" ? "Claude" : "OpenAI";
-  const detail = lastStatus >= 500 ? `${who} is temporarily unavailable — retrying`
-    : lastStatus === 429 ? `rate limited by ${who}`
-    : /^\s*<(?:!doctype|html|\?xml)/i.test(lastBody || "") ? "unexpected non-JSON response"
-    : (lastBody || "").replace(/\s+/g, " ").slice(0, 140);
-  throw new Error(`${who} ${lastStatus}: ${detail}`);
+  throw apiError(provider, lastStatus, lastBody, model);
 }
 
 // ─── TTS (dub speech) ────────────────────────────────────────────────────────
@@ -2878,39 +2912,16 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           await chrome.storage.local.set({ [CALL_LOG_KEY]: [] });
           sendResponse({ ok: true });
           break;
-        case "VERIFY_KEY": {
-          // Free, no-token check that the key is valid (GET /v1/models). Lets the
-          // popup show ✓/✗ before the user hits a video.
-          try {
-            const r = await fetch("https://api.openai.com/v1/models", { headers: { Authorization: "Bearer " + (msg.apiKey || "") } });
-            sendResponse({ ok: r.ok, status: r.status });
-          } catch (e) {
-            sendResponse({ ok: false, error: String((e && e.message) || e) });
-          }
-          break;
-        }
-        case "VERIFY_ANTHROPIC": {
-          // Same idea as VERIFY_KEY but for the Claude BYOK key: a cheap
-          // GET /v1/models with the Anthropic auth headers.
-          try {
-            const r = await fetch("https://api.anthropic.com/v1/models", {
-              headers: { "x-api-key": msg.apiKey || "", "anthropic-version": ANTHROPIC_VERSION, "anthropic-dangerous-direct-browser-access": "true" },
-            });
-            sendResponse({ ok: r.ok, status: r.status });
-          } catch (e) {
-            sendResponse({ ok: false, error: String((e && e.message) || e) });
-          }
-          break;
-        }
+        case "VERIFY_KEY":
+        case "VERIFY_ANTHROPIC":
         case "VERIFY_GEMINI": {
-          // Same idea as VERIFY_KEY but for the Gemini BYOK key: a cheap
-          // GET /v1beta/models with the x-goog-api-key header.
-          try {
-            const r = await fetch(GEMINI_MODELS, { headers: { "x-goog-api-key": msg.apiKey || "" } });
-            sendResponse({ ok: r.ok, status: r.status });
-          } catch (e) {
-            sendResponse({ ok: false, error: String((e && e.message) || e) });
-          }
+          // A real check, not just "the key exists": OpenAI and Anthropic get a
+          // 1-token call to the model SubVibe will use (catches no credit, no
+          // model access, region), Anthropic also lists the account's models for
+          // the picker. Each result is kept in keyChecks so the popup shows it
+          // (and the dot's colour) next time it opens.
+          const provider = msg.type === "VERIFY_KEY" ? "openai" : msg.type === "VERIFY_ANTHROPIC" ? "claude" : "gemini";
+          sendResponse(await verifyKey(provider, String(msg.apiKey || "").trim(), msg.model));
           break;
         }
         case "LOOKAHEAD": {

@@ -3701,7 +3701,7 @@
         if (resp?.error) {
           // Transient OpenAI blips (5xx/520/429) self-recover on the next tick — show a
           // gentle, fading note rather than a scary sticky "Translation failed".
-          const transient = /temporarily unavailable|rate limited|\bOpenAI (?:429|5\d\d)\b/i.test(resp.error);
+          const transient = /temporarily unavailable|rate limited|keeps trying|\bOpenAI (?:429|5\d\d)\b/i.test(resp.error);
           setStatus(transient ? `${langLabel(tg)}: translator busy — retrying…` : `Translation failed (${langLabel(tg)}): ${resp.error}`, !transient);
           return;
         }

@@ -1,0 +1,45 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import "../../shared/keycheck.js";
+
+const K = globalThis.SV_KEYCHECK;
+const kind = (...a) => K.explain(...a).kind;
+
+test("OpenAI out of credit is no-credit, not a rate limit, even though it is a 429", () => {
+  const body = JSON.stringify({ error: { message: "You exceeded your current quota, please check your plan and billing details.", type: "insufficient_quota", code: "insufficient_quota" } });
+  assert.equal(kind("openai", 429, body), "no-credit");
+  assert.match(K.explain("openai", 429, body).message, /no credit/);
+});
+
+test("Anthropic low credit balance (a 400) is no-credit", () => {
+  const body = JSON.stringify({ type: "error", error: { type: "invalid_request_error", message: "Your credit balance is too low to access the Anthropic API. Please go to Plans & Billing to upgrade or purchase credits." } });
+  assert.equal(kind("claude", 400, body), "no-credit");
+});
+
+test("bad keys, all three providers", () => {
+  assert.equal(kind("openai", 401, JSON.stringify({ error: { code: "invalid_api_key", message: "Incorrect API key provided" } })), "bad-key");
+  assert.equal(kind("claude", 401, JSON.stringify({ type: "error", error: { type: "authentication_error", message: "invalid x-api-key" } })), "bad-key");
+  assert.equal(kind("gemini", 400, JSON.stringify({ error: { code: 400, message: "API key not valid. Please pass a valid API key.", status: "INVALID_ARGUMENT" } })), "bad-key");
+});
+
+test("model access", () => {
+  assert.equal(kind("openai", 404, JSON.stringify({ error: { code: "model_not_found", message: "The model `gpt-x` does not exist or you do not have access to it." } })), "no-model");
+  assert.equal(kind("claude", 404, JSON.stringify({ type: "error", error: { type: "not_found_error", message: "model: claude-opus-5-5" } }), "claude-opus-5-5"), "no-model");
+  assert.match(K.explain("claude", 404, "{}", "Opus 5.5").message, /Opus 5\.5/);
+  assert.equal(kind("claude", 403, JSON.stringify({ type: "error", error: { type: "permission_error", message: "no" } })), "no-model");
+});
+
+test("region, rate, outage, html page", () => {
+  assert.equal(kind("openai", 403, JSON.stringify({ error: { code: "unsupported_country_region_territory", message: "Country, region, or territory not supported" } })), "region");
+  assert.equal(kind("claude", 429, JSON.stringify({ type: "error", error: { type: "rate_limit_error", message: "slow down" } })), "rate");
+  assert.equal(kind("gemini", 429, JSON.stringify({ error: { status: "RESOURCE_EXHAUSTED", message: "Quota exceeded for requests per minute" } })), "rate");
+  assert.equal(kind("claude", 529, JSON.stringify({ type: "error", error: { type: "overloaded_error", message: "Overloaded" } })), "down");
+  assert.equal(kind("openai", 502, "<!DOCTYPE html><html>bad gateway</html>"), "down");
+  assert.ok(K.transient("rate") && K.transient("down") && !K.transient("no-credit"));
+});
+
+test("an unknown error keeps the provider's words, never raw HTML", () => {
+  const r = K.explain("openai", 400, JSON.stringify({ error: { message: "Something odd" } }));
+  assert.equal(r.kind, "other");
+  assert.match(r.message, /\(HTTP 400\): Something odd/);
+});
