@@ -1772,10 +1772,10 @@ async function snapViaCapture(tab) {
   let prep = null;
   try { prep = await chrome.tabs.sendMessage(tab.id, { type: "SV_SNAP_PREP" }); } catch (e) { prep = null; }
   if (!prep || !prep.ok) { try { await chrome.tabs.sendMessage(tab.id, { type: "SV_SNAP_DONE" }); } catch (e) {} chrome.action.setTitle({ tabId: tab.id, title: "SubVibe: no subtitles here to snap" }); return { ok: false, error: (prep && prep.error) || "prep" }; }
-  let shot = null;
-  try { shot = await chrome.tabs.captureVisibleTab(tab.windowId, { format: "png" }); } catch (e) { shot = null; }
+  let shot = null, why = "capture";
+  try { shot = await chrome.tabs.captureVisibleTab(tab.windowId, { format: "png" }); } catch (e) { shot = null; why = captureErr(e); }
   try { await chrome.tabs.sendMessage(tab.id, { type: "SV_SNAP_DONE" }); } catch (e) {}
-  if (!shot) return { ok: false, error: "capture" };
+  if (!shot) return { ok: false, error: why };
   // crop the video's box out of the screen capture (device pixels)
   const bmp = await createImageBitmap(await (await fetch(shot)).blob());
   const k = prep.dpr || 1, r = prep.rect;
@@ -1786,6 +1786,15 @@ async function snapViaCapture(tab) {
   const frame = await new Promise((res) => { const fr = new FileReader(); fr.onload = () => res(fr.result); fr.readAsDataURL(blob); });
   const lr = prep.lineRect ? { x: prep.lineRect.x * k, y: prep.lineRect.y * k, w: prep.lineRect.w * k, h: prep.lineRect.h * k } : null;
   return tipsSnap({ frame, w: sw, h: sh, lineRect: lr, chunks: prep.chunks, line: prep.chunks && prep.chunks[0], lang: prep.lang, title: prep.title, url: prep.url, base: prep.base }, { tab });
+}
+// captureVisibleTab needs activeTab (a click on the SubVibe icon, a SubVibe shortcut or the
+// context menu, on this tab) or the optional <all_urls> origin. A click on an in-page button
+// grants neither, so a refusal there is "grant": the page offers capture-permission.html.
+function captureErr(e) { return /activeTab|all_urls/i.test(String((e && e.message) || e)) ? "grant" : "capture"; }
+async function capturePerm(open) {
+  let has = false; try { has = await chrome.permissions.contains({ origins: ["<all_urls>"] }); } catch (e) { has = false; }
+  if (!has && open) { try { await chrome.tabs.create({ url: chrome.runtime.getURL("capture-permission.html") }); } catch (e) { return { ok: false, has }; } }
+  return { ok: true, has, opened: !has && !!open };
 }
 // ── Scene camera: one small frame per chunk, from the visible tab — the same screen route as
 // "Frame + this chunk from the screen", so protected video works and no prompt is needed on a
@@ -1814,7 +1823,7 @@ async function sceneFrame(msg, sender) {
   if (!live || !live.active) return { ok: false, error: "not-visible" };
   // captureVisibleTab needs activeTab, which the user grants for this tab by opening the popup once
   // (or pressing a SubVibe shortcut) — a plain host permission is not enough. Until then: "grant".
-  let shot = null; try { shot = await chrome.tabs.captureVisibleTab(tab.windowId, { format: "jpeg", quality: 88 }); } catch (e) { return { ok: false, error: /activeTab|all_urls/i.test(String((e && e.message) || e)) ? "grant" : "capture" }; }
+  let shot = null; try { shot = await chrome.tabs.captureVisibleTab(tab.windowId, { format: "jpeg", quality: 88 }); } catch (e) { return { ok: false, error: captureErr(e) }; }
   if (!shot) return { ok: false, error: "capture" };
   const bmp = await createImageBitmap(await (await fetch(shot)).blob());
   const dpr = +msg.dpr || 1, r = msg.rect || { x: 0, y: 0, w: bmp.width / dpr, h: bmp.height / dpr };
@@ -3571,6 +3580,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         }
         case "FACES": try { sendResponse(await faces(msg)); } catch (e2) { sendResponse({ ok: false, error: String((e2 && e2.message) || e2) }); } break;
         case "SNAP_VIA_CAPTURE": try { sendResponse(await snapViaCapture(sender && sender.tab)); } catch (e2) { sendResponse({ ok: false, error: String((e2 && e2.message) || e2) }); } break; // the page asks for the screen route (protected video draws black)
+        case "CAPTURE_PERM": sendResponse(await capturePerm(!!msg.open)); break;
         case "SCENE_FRAME": try { sendResponse(await sceneFrame(msg, sender)); } catch (e2) { sendResponse({ ok: false, error: String((e2 && e2.message) || e2) }); } break;
         case "SCENE_FRAMES": try { sendResponse(await sceneFrames(msg)); } catch (e2) { sendResponse({ ok: false, error: String((e2 && e2.message) || e2) }); } break;
         case "STORY_RECAP": try { sendResponse(await storyRecap(msg)); } catch (e2) { sendResponse({ ok: false, error: String((e2 && e2.message) || e2) }); } break;

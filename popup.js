@@ -1155,6 +1155,9 @@ for (const [id, mode] of [["shotVisible", "visible"], ["shotFull", "full"], ["sh
     });
   });
 }
+// Protected players record black through the video element; say so before the click, not after.
+const DRM_HOST = /(^|\.)(netflix\.com|primevideo\.com|amazon\.[a-z.]+)$/i;
+activeTabHost().then((h) => { const drm = DRM_HOST.test(h || ""); el("clipDrm").hidden = !drm; el("clipNote").hidden = drm; });
 // Clip: start recording the playing video on the active tab, then get out of
 // the way (the on-page pill / ⌥⇧C stops it). Re-triggering toggles start/stop.
 el("clipRecord").addEventListener("click", async () => {

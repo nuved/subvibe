@@ -22,6 +22,7 @@
     "nativeMessaging"
   ],
   "externally_connectable": { "matches": ["https://tips.nimanou.com/*"] },
+  "optional_host_permissions": ["<all_urls>"],
   "host_permissions": [
     "https://api.openai.com/*",
     "https://api.anthropic.com/*",

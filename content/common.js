@@ -2560,9 +2560,19 @@
       const snap = mk("button", "wt-sheet wt-snap", "Frame + " + (ctx.n === 1 ? "this chunk" : ctx.n + " chunks")); snap.type = "button";
       snap.title = "Capture this video frame as a Shot, with the chunk's sentences, translation, grammar and words under it";
       snap.addEventListener("click", async (ev) => {
-        ev.stopPropagation(); snap.disabled = true; for (const b of btns) b.disabled = true;
+        ev.stopPropagation();
+        // Protected video needs a screenshot of the tab, which Chrome allows only after a yes
+        // (capture-permission.html) or ⌥⇧F. Once refused, this button asks for the yes; a press
+        // after it was given snaps as usual.
+        if (snap.dataset.need === "grant") {
+          const p = await send({ type: "CAPTURE_PERM", open: true }).catch(() => null);
+          if (p && p.opened) { snap.textContent = "Say yes in the tab that opened, then press here again"; return; }
+          delete snap.dataset.need;
+        }
+        snap.disabled = true; for (const b of btns) b.disabled = true;
         const r = await snapChunksNow(ctx.list, ctx.k0, ctx.n, ctx.anchor(), (t) => { snap.textContent = t; });
         snap.disabled = false; for (const b of btns) b.disabled = false;
+        if (r && r.error === "grant") { snap.dataset.need = "grant"; snap.textContent = "Allow screenshots of protected video ↗"; snap.title = "Netflix and Prime don't let the picture be copied, so SubVibe screenshots the tab. Chrome asks you once; or press ⌥⇧F on the video instead"; return; }
         snap.textContent = r && r.ok ? "Snapped ↗" : r && r.error === "drm" ? "Protected video — press ⌥⇧F, or right-click → Frame + this chunk (SubVibe)" : r && r.error === "explain" ? "Couldn't explain" : "Couldn't snap";
       });
       const sheet = mk("button", "wt-sheet", "All explained lines ↗"); sheet.type = "button";
