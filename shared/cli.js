@@ -1,5 +1,5 @@
 // shared/cli.js — pure helpers for the "Claude Code on this Mac" provider:
-// the bridge (bridge/subvibe-claude-host.mjs) returns the CLI's
+// the bridge (bridge/subvibe-claude-host.pl) returns the CLI's
 // `--output-format json` envelope verbatim; these turn it into the same
 // {content, usage} shape the API paths produce, and name failures in plain
 // words. No chrome.*, no DOM — tools/tests/cli.test.mjs loads it in node.
