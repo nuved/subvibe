@@ -1,0 +1,15 @@
+{
+  "name": "subvibe",
+  "description": "SubVibe's companion plugins for Claude Code.",
+  "owner": {
+    "name": "Nimanou",
+    "url": "https://nimanou.com"
+  },
+  "plugins": [
+    {
+      "name": "subvibe-bridge",
+      "source": "./bridge",
+      "description": "Connects the SubVibe browser extension to Claude Code on this computer, so SubVibe translates on your Claude subscription instead of an API key."
+    }
+  ]
+}
