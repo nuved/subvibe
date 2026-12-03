@@ -431,7 +431,7 @@ el("verifyTmdb").addEventListener("click", async () => {
 
 // ── Translation + TTS engine selects: options disabled/labeled by key availability ──
 // Base labels are constants so rebuilding never accumulates " — add key" suffixes.
-const TRANSLATION_OPTIONS = [["openai", "OpenAI GPT-4o-mini"], ["claude", "Claude (API key)"], ["claude-cli", "Claude Code (your subscription)"]].filter(([v]) => v !== "claude-cli" || ED.has("bridge"));
+const TRANSLATION_OPTIONS = [["openai", "OpenAI GPT-6 Luna"], ["claude", "Claude (API key)"], ["claude-cli", "Claude Code (your subscription)"]].filter(([v]) => v !== "claude-cli" || ED.has("bridge"));
 const TTS_OPTIONS = [["openai", "OpenAI gpt-4o-mini-tts"], ["gemini", "Gemini Flash TTS (native Persian voices)"]];
 // Which stored key (input id) each engine option requires, and the two display
 // names used in the missing-key warning ("<engine> selected but no <provider> key…").
@@ -1689,7 +1689,7 @@ function renderLearnWords() {
       const prov = state.translationProvider === "claude" ? "claude" : state.translationProvider === "claude-cli" ? "claude-cli" : "openai";
       const usd = window.SV_PRICING.estCost({
         provider: prov,
-        model: prov === "openai" ? "gpt-4o-mini" : claudeModelNow(),
+        model: prov === "openai" ? "gpt-6-luna" : claudeModelNow(),
         inTok: nW * 35 + batches * 260, outTok: nW * 45,
       });
       enrich.hidden = false;

@@ -1012,7 +1012,7 @@
         cues = originalCues.map((c, i) => ({
           startMs: c.startMs, endMs: c.endMs, text: tr[i] || c.text, original: c.text,
         }));
-        model = "gpt-4o-mini";
+        model = "gpt-6-luna";
       }
     }
 
@@ -1081,7 +1081,7 @@
     // the exact deadlock the adopt-harness reproduces. Superseded → vanish.
     if (gen !== undefined && (gen !== engineGen || liveMode)) { dbgSub.stale = "scrape build superseded (during cache read)"; return; }
     const track = loaded || {
-      site, videoId, source: "auto", model: "gpt-4o-mini",
+      site, videoId, source: "auto", model: "gpt-6-luna",
       createdAt: new Date().toISOString(), cues: [],
     };
     const cues = track.cues; // [{ startMs, endMs, original, t:{<target>:text} }]
@@ -3606,7 +3606,7 @@
       if (isLiveStream) return;
       for (const tg of settings.targets) {
         send({ type: "CACHE_PUT", key: `${base}:auto:${tg}`,
-          track: { site: adapter?.site, videoId, source: "auto", target: tg, model: "gpt-4o-mini", createdAt: new Date().toISOString(),
+          track: { site: adapter?.site, videoId, source: "auto", target: tg, model: "gpt-6-luna", createdAt: new Date().toISOString(),
             title: pageTitle, url: pageUrl, totalCues: cues.length,
             cues: cues.filter((c) => c.t[tg]).map((c) => ({ startMs: c.startMs, endMs: c.endMs, text: c.t[tg], o: c.original, sid: c.spk && c.spk.id, sg: c.spk && c.spk.g,
               dt: c.grp && c === c.grp.cues[0] ? (c.grp.d || undefined) : undefined })) } });

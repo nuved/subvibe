@@ -2,7 +2,9 @@
 // Attached to globalThis so plain <script src> includes, the worker's
 // importScripts, AND node:test all share it. NOT loaded as a content script.
 (function (g) {
-  const PRICE_IN = 0.15 / 1e6, PRICE_OUT = 0.60 / 1e6; // gpt-4o-mini, USD per token
+  const PRICE_IN = 0.15 / 1e6, PRICE_OUT = 0.60 / 1e6; // gpt-4o-mini, USD per token (and rows that name no model)
+  // gpt-6-luna: $0.10 / $0.50 per 1M (developers.openai.com/api/docs/pricing, read 2026-12-03).
+  const LUNA_IN = 0.10 / 1e6, LUNA_OUT = 0.50 / 1e6;
   // Claude Sonnet 4.6 — verified via WebFetch against
   // https://platform.claude.com/docs/en/about-claude/pricing (checked 2026-07-23):
   // $3 / MTok input, $15 / MTok output.
@@ -31,8 +33,9 @@
     // Two Claude tiers since the model became selectable; rows without a model
     // field predate the picker and were all Sonnet — keep Sonnet rates for them.
     const isHaiku = isClaude && /haiku/.test((c && c.model) || "");
-    const pin = isHaiku ? HAIKU_PRICE_IN : isClaude ? CLAUDE_PRICE_IN : PRICE_IN;
-    const pout = isHaiku ? HAIKU_PRICE_OUT : isClaude ? CLAUDE_PRICE_OUT : PRICE_OUT;
+    const isLuna = !isClaude && /^gpt-6-luna/.test((c && c.model) || "");
+    const pin = isHaiku ? HAIKU_PRICE_IN : isClaude ? CLAUDE_PRICE_IN : isLuna ? LUNA_IN : PRICE_IN;
+    const pout = isHaiku ? HAIKU_PRICE_OUT : isClaude ? CLAUDE_PRICE_OUT : isLuna ? LUNA_OUT : PRICE_OUT;
     let usd = ((c && c.inTok) || 0) * pin + ((c && c.outTok) || 0) * pout;
     // Anthropic bills cached prompt reads at 10% and cache writes at 125% of the
     // model's own input price; those token counts arrive SEPARATE from

@@ -7,6 +7,11 @@ const close = (a, b) => assert.ok(Math.abs(a - b) < 1e-9, `${a} != ${b}`);
 
 test("openai rows use gpt-4o-mini rates", () => {
   close(P.estCost({ provider: "openai", inTok: 1e6, outTok: 1e6 }), 0.15 + 0.60);
+  close(P.estCost({ provider: "openai", model: "gpt-4o-mini", inTok: 1e6, outTok: 1e6 }), 0.15 + 0.60);
+});
+
+test("openai rows that name gpt-6-luna use its rates", () => {
+  close(P.estCost({ provider: "openai", model: "gpt-6-luna", inTok: 1e6, outTok: 1e6 }), 0.10 + 0.50);
 });
 
 test("claude sonnet rows (any non-haiku model) use $3/$15", () => {

@@ -14,7 +14,43 @@
 if (typeof importScripts === "function") importScripts("shared/edition.js", "shared/livemodel.js", "shared/pricing.js", "shared/leitner.js", "shared/stopwords.js", "shared/vocab.js", "shared/simplify.js", "shared/shot.js", "shared/cli.js", "shared/dossier.js", "shared/tmdb.js", "shared/keycheck.js", "shared/skill.js");
 
 const OPENAI_CHAT = "https://api.openai.com/v1/chat/completions";
-const TRANSLATE_MODEL = "gpt-4o-mini";
+// OpenAI switches gpt-4o-mini off on 2027-01-14 and names gpt-6-luna in its place
+// (developers.openai.com/api/docs/deprecations and /models/gpt-6-luna, read 2026-12-03:
+// $0.10 in / $0.50 out per 1M, Chat Completions and structured outputs supported).
+// The new id is asked first; a key, project or region that refuses it, or an answer
+// that isn't the JSON asked for, drops to the old one for the rest of this worker's
+// life, so nobody loses translation on the day of the switch. Never ran against
+// OpenAI from the lab: remove the second id once the first is seen working.
+const OPENAI_MODELS = ["gpt-6-luna", "gpt-4o-mini"];
+let openaiModelIx = 0;
+const openaiModel = () => OPENAI_MODELS[openaiModelIx];
+// Callers write the request the way gpt-4o-mini takes it. gpt-6 thinks before it
+// answers unless told not to (default "medium", billed as output; a subtitle line
+// needs none), its guide says to leave temperature out, and max_tokens is retired
+// in favour of max_completion_tokens.
+function openaiBody(b) {
+  const out = { ...b, model: openaiModel() };
+  if (!/^gpt-4o/.test(out.model)) {
+    delete out.temperature;
+    out.reasoning_effort = "none";
+    if (out.max_tokens) { out.max_completion_tokens = Math.max(16, out.max_tokens); delete out.max_tokens; }
+  }
+  return out;
+}
+// True when the answer says "not this model / not this request shape" and an older id is left to try.
+function openaiModelRefused(status, txt) {
+  if (openaiModelIx >= OPENAI_MODELS.length - 1) return false;
+  const no = status === 404 || ((status === 400 || status === 403) &&
+    /model_not_found|unsupported_(parameter|value)|unknown_parameter|does not exist|not supported|unrecognized request argument|not have access to model/i.test(String(txt || "")));
+  if (no) { console.info("[SubVibe] " + openaiModel() + " refused (" + status + "), using " + OPENAI_MODELS[openaiModelIx + 1]); openaiModelIx++; }
+  return no;
+}
+// A 200 whose content isn't the JSON asked for: same step down, once.
+function openaiModelBadAnswer() {
+  if (openaiModelIx >= OPENAI_MODELS.length - 1) return false;
+  console.info("[SubVibe] " + openaiModel() + " answered without usable JSON, using " + OPENAI_MODELS[openaiModelIx + 1]);
+  openaiModelIx++; return true;
+}
 const BATCH = 60; // cues per translation request — keeps JSON responses reliable
 
 // Claude (Anthropic) translation provider — an alternative BYOK engine, selected
@@ -39,7 +75,7 @@ const CLAUDE_MAX_TOKENS = 16384;
 // Structured Outputs schema (strict) — the OpenAI-recommended replacement for
 // JSON mode: the model is GUARANTEED to return {"t": [ ...strings ]}, so a
 // missing key / malformed-JSON response can't happen. Supported on gpt-4o-mini
-// and later. (Strict mode can't constrain array LENGTH, so we still ask for
+// and later (gpt-6-luna lists structured outputs on its model page). (Strict mode can't constrain array LENGTH, so we still ask for
 // EXACTLY N in the prompt and back-fill any short array per-line.)
 // Ref: https://developers.openai.com/api/docs/guides/structured-outputs
 const TRANSLATE_SCHEMA = {
@@ -713,10 +749,16 @@ async function verifyKey(provider, key, model) {
   const out = { ok: false, provider, ts: Date.now() };
   try {
     if (provider === "openai") {
-      const r = await fetch(OPENAI_CHAT, { method: "POST", headers: { Authorization: "Bearer " + key, "Content-Type": "application/json" },
-        body: JSON.stringify({ model: TRANSLATE_MODEL, max_tokens: 1, messages: [{ role: "user", content: "hi" }] }) });
-      out.status = r.status; out.model = TRANSLATE_MODEL;
-      if (r.ok) out.ok = true; else { const t = await r.text(); Object.assign(out, SV_KEYCHECK.explain("openai", r.status, t, TRANSLATE_MODEL)); }
+      let r, t = "";
+      for (;;) { // at most twice: the second id when the first is refused for this key
+        r = await fetch(OPENAI_CHAT, { method: "POST", headers: { Authorization: "Bearer " + key, "Content-Type": "application/json" },
+          body: JSON.stringify(openaiBody({ max_tokens: 1, messages: [{ role: "user", content: "hi" }] })) });
+        if (r.ok) break;
+        t = await r.text();
+        if (!openaiModelRefused(r.status, t)) break;
+      }
+      out.status = r.status; out.model = openaiModel();
+      if (r.ok) out.ok = true; else Object.assign(out, SV_KEYCHECK.explain("openai", r.status, t, openaiModel()));
     } else if (provider === "claude") {
       const h = { "x-api-key": key, "anthropic-version": ANTHROPIC_VERSION, "anthropic-dangerous-direct-browser-access": "true" };
       const lr = await fetch("https://api.anthropic.com/v1/models?limit=100", { headers: h });
@@ -758,7 +800,6 @@ const apiError = (provider, status, body, model) => new Error(SV_KEYCHECK.explai
 async function translateChunk(lines, source, target, apiKey, context, keepTerms, keepNames, model, kind) {
   const userPayload = context && context.length ? { count: lines.length, context, lines } : { count: lines.length, lines };
   const body = {
-    model: TRANSLATE_MODEL,
     temperature: 0,
     response_format: { type: "json_schema", json_schema: TRANSLATE_SCHEMA },
     messages: [
@@ -772,7 +813,7 @@ async function translateChunk(lines, source, target, apiKey, context, keepTerms,
     const res = await fetch(OPENAI_CHAT, {
       method: "POST",
       headers: { Authorization: "Bearer " + apiKey, "Content-Type": "application/json" },
-      body: JSON.stringify(body),
+      body: JSON.stringify(openaiBody(body)),
     });
     waitMs = res.status === 429 ? retryAfterMs(res) : 0;
     const txt = await res.text();
@@ -780,9 +821,14 @@ async function translateChunk(lines, source, target, apiKey, context, keepTerms,
       if (!txt) throw new Error("OpenAI returned an empty response");
       let data;
       try { data = JSON.parse(txt); } catch { throw new Error("OpenAI returned a non-JSON response"); }
-      const content = data?.choices?.[0]?.message?.content || "{}";
-      let parsed;
-      try { parsed = JSON.parse(content); } catch { throw new Error("the model returned malformed JSON"); }
+      const content = data?.choices?.[0]?.message?.content || "";
+      let parsed = null;
+      try { parsed = JSON.parse(content || "null"); } catch {}
+      if (!parsed || typeof parsed !== "object") {
+        if (openaiModelBadAnswer()) { attempt--; continue; }
+        if (content) throw new Error("the model returned malformed JSON");
+        parsed = {};
+      }
       const arr = parsed.t || parsed.translations || parsed.lines || [];
       return {
         lines: Array.isArray(arr) ? arr : [],
@@ -793,11 +839,12 @@ async function translateChunk(lines, source, target, apiKey, context, keepTerms,
       };
     }
     lastStatus = res.status; lastBody = txt;
+    if (openaiModelRefused(res.status, txt)) { attempt--; continue; }
     if (!TRANSIENT_HTTP.has(res.status) || !SV_KEYCHECK.transient(apiKind("openai", res.status, txt))) break; // permanent (bad key, no credit) → don't waste retries
   }
   // NEVER surface the raw body: OpenAI's 5xx come back as a Cloudflare HTML page —
   // keycheck never quotes HTML.
-  throw apiError("openai", lastStatus, lastBody, TRANSLATE_MODEL);
+  throw apiError("openai", lastStatus, lastBody, openaiModel());
 }
 
 // Claude (Anthropic) translate path — same systemPrompt(...) as OpenAI (so
@@ -877,7 +924,7 @@ async function translateChunkClaude(lines, source, target, apiKey, context, keep
 // presence is the key.
 const providerOf = (tp) => (tp === "claude" ? "claude" : tp === "claude-cli" && SV_EDITION.has("bridge") ? "claude-cli" : "openai"); // no bridge in the store edition
 const keyFor = (provider, keys) => (provider === "claude-cli" ? "cli" : provider === "claude" ? (keys && keys.anthropicKey) : (keys && keys.apiKey));
-const modelFor = (provider, claudeModel) => (provider === "openai" ? TRANSLATE_MODEL : resolveClaudeModel(claudeModel));
+const modelFor = (provider, claudeModel) => (provider === "openai" ? openaiModel() : resolveClaudeModel(claudeModel));
 function cliSend(msg) {
   return new Promise((resolve, reject) => {
     // The store package can't start programs (no nativeMessaging in its manifest).
@@ -1967,7 +2014,7 @@ async function llmJSON(system, userPayload, schema, opts) {
       ? "No Anthropic API key yet — open the SubVibe popup and paste your key."
       : "No OpenAI API key yet — open the SubVibe popup and paste your key.");
   }
-  const model = modelFor(provider, claudeModel);
+  let model = modelFor(provider, claudeModel);
   const user = JSON.stringify(userPayload);
   // Pictures (a skill's board frames): [{ media_type, data: base64 }], before the text.
   const imgs = opts && Array.isArray(opts.images) ? opts.images : [];
@@ -2000,7 +2047,7 @@ async function llmJSON(system, userPayload, schema, opts) {
   let lastStatus = 0, lastBody = "", waitMs = 0;
   for (let attempt = 0; attempt < 3; attempt++) {
     if (attempt) await new Promise((r) => setTimeout(r, waitMs || 500 * attempt));
-    const res = await fetch(url, { method: "POST", headers, body: JSON.stringify(body) });
+    const res = await fetch(url, { method: "POST", headers, body: JSON.stringify(provider === "openai" ? openaiBody(body) : body) });
     waitMs = res.status === 429 ? retryAfterMs(res) : 0;
     const txt = await res.text();
     if (res.ok) {
@@ -2026,6 +2073,7 @@ async function llmJSON(system, userPayload, schema, opts) {
       return { parsed, usage, provider, model };
     }
     lastStatus = res.status; lastBody = txt;
+    if (provider === "openai" && openaiModelRefused(res.status, txt)) { model = openaiModel(); attempt--; continue; }
     // Same fallback as translateChunkClaude: a model generation that rejects
     // output_config drops to schema-in-prompt once (the prompt dictates the shape).
     if (provider === "claude" && res.status === 400 && body.output_config && /output_config|output_format/i.test(txt || "")) {
@@ -2051,9 +2099,13 @@ const TTS_MODEL = "gpt-4o-mini-tts";
 // "Interactions API" the docs now recommend is SDK-oriented and not needed
 // here, since this worker always talks raw REST, same as the OpenAI/Claude
 // paths above).
-// 2026-10-03: gemini-3.8-flash-tts (GA 2026-09-22, cheaper and newer); the 2.5 preview stays as the fallback
-// for a key or region where the new id is refused (404/400 "not found / not supported"), remembered per worker.
-const GEMINI_TTS_MODELS = ["gemini-3.8-flash-tts", "gemini-2.5-flash-preview-tts"];
+// 2026-10-03: gemini-3.8-flash-tts (GA 2026-09-22, cheaper and newer), with a fallback for a key or region
+// where the id is refused (404/400 "not found / not supported"), remembered per worker.
+// 2026-12-03: Google switches the 2.5 preview off on 2026-12-18 (docs/deprecations) and names the two 3.8
+// ids in its place, so 3.8 flash-lite is the next one tried; the 2.5 id stays last until it is gone.
+// Google's speech guide now shows only the Interactions API for 3.8 and names generateContent in passing:
+// that this request shape keeps working there is not written down anywhere, so check it with a real key.
+const GEMINI_TTS_MODELS = ["gemini-3.8-flash-tts", "gemini-3.8-flash-lite-tts", "gemini-2.5-flash-preview-tts"];
 let geminiTtsModelIx = 0;
 const geminiGenerateUrl = () => `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_TTS_MODELS[geminiTtsModelIx]}:generateContent`;
 const GEMINI_MODELS = "https://generativelanguage.googleapis.com/v1beta/models";
@@ -2417,11 +2469,15 @@ async function simplifyText(rawText) {
       usage = data.usage ? { prompt_tokens: data.usage.input_tokens || 0, completion_tokens: data.usage.output_tokens || 0,
         cache_r: data.usage.cache_read_input_tokens || 0, cache_w: data.usage.cache_creation_input_tokens || 0 } : null;
     } else {
-      const res = await fetch(OPENAI_CHAT, {
-        method: "POST",
-        headers: { authorization: "Bearer " + key, "content-type": "application/json" },
-        body: JSON.stringify({ model: TRANSLATE_MODEL, messages, response_format: { type: "json_object" } }),
-      });
+      let res;
+      for (;;) { // the older id once, when this key is refused the new one
+        res = await fetch(OPENAI_CHAT, {
+          method: "POST",
+          headers: { authorization: "Bearer " + key, "content-type": "application/json" },
+          body: JSON.stringify(openaiBody({ messages, response_format: { type: "json_object" } })),
+        });
+        if (res.ok || !openaiModelRefused(res.status, await res.clone().text())) break;
+      }
       if (!res.ok) { await logCall({ ...meta, ms: Date.now() - started, ok: false, err: "http-" + res.status }); return { ok: false, error: "http-" + res.status }; }
       const data = await res.json();
       raw = data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content;
