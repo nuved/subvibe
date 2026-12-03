@@ -12,7 +12,7 @@ const LIVE_ALIAS = window.SV_LIVE_ALIAS || {};
 // Coerce a code to one Gemini's live model accepts, or null if it can't voice it.
 const normLiveCode = (code) => (LIVE_CODES.has(code) ? code : (LIVE_CODES.has(LIVE_ALIAS[code]) ? LIVE_ALIAS[code] : null));
 
-const DEFAULTS = { liveBrief: true, enabled: true, translateOn: true, targets: ["en"], showOriginal: true, bigLine: "orig", hideNative: true, karaokeHl: true, karaokeStyle: "classic", storyBoard: true, tipsAhead: "", learnLang: "", apiKey: "", translationProvider: "openai", claudeModel: "claude-sonnet-5-5", anthropicKey: "", cliBridgeOk: false, cliBridgeInfo: "", keepNames: true, keepTerms: "", position: "auto", size: "md", stylePreset: "classic", styleCustom: {}, syncOffset: 0, dubEnabled: false, ttsProvider: "openai", geminiKey: "", tmdbKey: "", shotDelay: 0, dubVoice: "marin", dubGeminiVoice: "Kore", dubMultiVoice: false, dubDuckLevel: 0.12, dubPace: 1, liveModel: "gemini-4-live-translate", liveSync: "auto", audioDeviceId: "", liveTarget: "", debugHud: false, uiTheme: "light" };
+const DEFAULTS = { liveBrief: true, enabled: true, translateOn: true, targets: ["en"], showOriginal: true, bigLine: window.SV_EDITION && !SV_EDITION.has("learn") ? "tr" : "orig", hideNative: true, karaokeHl: true, karaokeStyle: "classic", storyBoard: true, tipsAhead: "", learnLang: "", apiKey: "", translationProvider: "openai", claudeModel: "claude-sonnet-5-5", anthropicKey: "", cliBridgeOk: false, cliBridgeInfo: "", keepNames: true, keepTerms: "", position: "auto", size: "md", stylePreset: "classic", styleCustom: {}, syncOffset: 0, dubEnabled: false, ttsProvider: "openai", geminiKey: "", tmdbKey: "", shotDelay: 0, dubVoice: "marin", dubGeminiVoice: "Kore", dubMultiVoice: false, dubDuckLevel: 0.12, dubPace: 1, liveModel: "gemini-4-live-translate", liveSync: "auto", audioDeviceId: "", liveTarget: "", debugHud: false, uiTheme: "light" };
 const el = (id) => document.getElementById(id);
 // The store package offers none of the extras (shared/edition.js): html.ed-store hides every
 // [data-extra] element, and the few places below that would switch one on ask ED first.
@@ -479,7 +479,11 @@ function updateProviderAvailability() {
   el("translationProvider").closest(".row").hidden = !anyKey;
   if (!anyKey) {
     const w = el("translationProviderWarn"), a = document.createElement("a");
-    w.textContent = "Not translating yet: that needs a key from OpenAI or Anthropic" + (ED.has("bridge") ? ", or Claude Code. " : ". ");
+    // With a Google key the person does get their language, from Live: say that, not "not translating".
+    const google = !!((typeof state !== "undefined" && state && state.geminiKey) || (el("geminiKey") && el("geminiKey").value.trim()));
+    const lang = (typeof state !== "undefined" && state && state.targets && langMeta(state.targets[0])[1]) || "your language";
+    w.textContent = (google ? "Live Translate, above, gives you " + lang + " with your Google key. Subtitles without Live need" : "Not translating yet: that needs")
+      + " a key from OpenAI or Anthropic" + (ED.has("bridge") ? ", or Claude Code. " : ". ");
     a.href = "#"; a.textContent = "Add a key →";
     a.addEventListener("click", (e) => { e.preventDefault(); selectTab("keys"); chrome.storage.local.set({ uiTab: "keys" }); });
     w.append(a); w.hidden = false;
@@ -560,7 +564,7 @@ function renderMode() {
     : mode === "original" ? (state.storyBoard === false
         ? "The video shows only the spoken line, and nothing is translated. Pick Translate to see " + lang + " on the video."
         : "The video shows only the spoken line. " + lang + " appears only on the story board beside the video, paid by " + payer + ". Pick Translate to see it on the video.")
-    : !(el(ENGINE_KEY[prov]) && el(ENGINE_KEY[prov]).value.trim()) ? "Until a key is added, the video shows the spoken line only, not " + lang + "."
+    : !(el(ENGINE_KEY[prov]) && el(ENGINE_KEY[prov]).value.trim()) ? "" // the line under the engine says it, once
     : "Each line is shown in " + lang + " on the video, paid by " + payer + ".";
 }
 function setMode(mode) {
@@ -934,6 +938,7 @@ function liveDisableNoOffscreen() {
 }
 function liveUI(running, statusText, isErr) {
   liveRunning = !!running;
+  if (el("livePerm")) el("livePerm").hidden = liveRunning; // the reassurance is for before the press
   const b = el("liveBtn");
   b.classList.toggle("live-on", liveRunning);
   b.setAttribute("aria-pressed", liveRunning ? "true" : "false");
@@ -949,7 +954,7 @@ function liveUI(running, statusText, isErr) {
         '<svg class="idlering" viewBox="0 0 24 24" aria-hidden="true"><circle class="idlering-bg" cx="12" cy="12" r="9"/><circle class="idlering-fg" cx="12" cy="12" r="9"/></svg>' +
         '<span class="idletxt"></span></span>' +
         '<span class="livestop">✕ Stop</span>';
-      b.title = "Stop live translation";
+      b.title = ""; // the button says Stop: a tooltip over the lines under it only got in the way
     }
   } else {
     b.classList.remove("live-elsewhere");
@@ -969,9 +974,8 @@ function updateLiveIdle(idleSecs) {
   const wrap = el("liveIdle");
   if (!wrap) return;
   const MAX = 300; // 5 minutes, matches LV_IDLE_MS in offscreen-live.js
-  wrap.hidden = false; // always visible while THIS tab's session runs — empty ring
-                       // + "5:00" while audio flows, fills + counts down when idle.
   idleSecs = Math.max(0, idleSecs || 0);
+  wrap.hidden = idleSecs < 30; // a countdown only once there has been nothing to translate for a while: a standing "5:00" explained nothing
   const remain = Math.max(0, MAX - idleSecs);
   wrap.querySelector(".idletxt").textContent = Math.floor(remain / 60) + ":" + String(remain % 60).padStart(2, "0");
   const fg = wrap.querySelector(".idlering-fg");
@@ -1174,7 +1178,7 @@ chrome.runtime.onMessage.addListener((msg) => {
     // The counters stay, small, under the sentence: "sent" proves capture works, "heard/spoke"
     // prove Gemini responds, "voice" proves playback was scheduled.
     const nums = el("liveNumbers");
-    nums.hidden = !(msg.running && msg.stats && !msg.error);
+    nums.hidden = !(msg.running && msg.stats && !msg.error && state && state.debugHud); // the counters are for diagnosis: Advanced → Debug overlay shows them
     if (!nums.hidden) nums.textContent = `Live ${Math.floor(msg.stats.secs / 60)}:${String(msg.stats.secs % 60).padStart(2, "0")} · sent ${msg.stats.upSecs}s audio · heard ${msg.stats.heard} · spoke ${msg.stats.spoke} (${msg.stats.voiceSecs}s voice)`
       + (msg.stats.chunks != null ? ` · out ${msg.stats.chunks}ch/${msg.stats.ints}int/${msg.stats.ctx} → ${msg.stats.tgt}` : "")
       + (msg.stats.lagMs ? ` · voice ${(msg.stats.lagMs / 1000).toFixed(1)} s behind` : "")

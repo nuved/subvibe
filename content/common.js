@@ -24,7 +24,7 @@
     enabled: true,
     translateOn: true,   // false = "Original" mode: style the native captions, no translation
     targets: ["en"],     // one or more languages to show (multiple subtitles)
-    bigLine: "orig",     // with both lines on, which is the big one: "orig" (spoken) | "tr"
+    bigLine: svHas("learn") ? "orig" : "tr", // with both lines on, which is the big one: "orig" (spoken; the learner's default) | "tr" (the simple edition: people read their own language)
     showOriginal: true,  // also show the original spoken line (dual subtitles) — also
                          // means there's always a line to show even before a key is added
     hideNative: true,    // hide the site's own captions to avoid duplicates by default

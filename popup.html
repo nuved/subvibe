@@ -250,7 +250,8 @@
     .hint { color: var(--muted); font-weight: 400; font-size: 11px; }
     .setuplink { display: block; margin-top: 8px; text-align: center; font-size: 12px; color: var(--muted); }
     /* the same fold as "Live settings" under it: one design for the things that open */
-    .livenote > p { margin: 6px 2px 0; padding: 0 9px; font-size: 11.5px; line-height: 1.45; color: var(--ink, inherit); overflow-wrap: anywhere; }
+    .livenote { margin-top: 6px; }
+    .livenote > p { margin: 3px 0 0; font-size: 11.5px; line-height: 1.45; color: var(--ink, inherit); overflow-wrap: anywhere; }
     /* "?" help dot: a soft filled disc, warms to the accent on hover/focus; the
        text shows in .svtip below (popup.js), not the OS tooltip. */
     .info { display: inline-grid; place-items: center; width: 18px; height: 18px; margin-left: 6px; flex: none;
@@ -609,12 +610,8 @@
       <!-- What Live is doing right now, in words, where it can be seen (it used to sit inside the closed fold below). -->
       <div id="liveStatus" class="hint" style="min-height:13px;"></div>
       <div id="liveNumbers" class="hint livenum" hidden></div>
-      <details id="liveNote" class="customize livenote" hidden>
-        <summary>What the interpreter was told</summary>
-        <p id="liveNoteText"></p>
-      </details>
       <details class="customize" id="liveSettingsFold">
-        <summary>Live settings <span class="hint">input device · timing</span></summary>
+        <summary>Live settings <span class="hint">sound source · timing · note</span></summary>
         <div class="row liverow">
           <span class="rowlbl">Input device</span>
           <select id="liveDevice" style="flex:1;" title="Pick your loopback device (e.g. BlackHole) to hear the tab's audio — shared with the audio-transcription fallback"></select>
@@ -636,6 +633,10 @@
           <label class="switch"><input type="checkbox" id="liveBrief" /><span class="slider"></span></label>
           <label for="liveBrief">Tell the interpreter about the video</label>
           <span class="info" title="Before Live starts, the translator is told the video's title, your kept names and terms, and, where the video has captions, the names and terms heard in it, so they come out right. Reading the captions is one small request on your Gemini key (about $0.001 a video, shown in Activity). Needs Gemini 4 Live Translate.">i</span>
+        </div>
+        <div id="liveNote" class="livenote" hidden>
+          <span class="hint">What it was told for this video</span>
+          <p id="liveNoteText"></p>
         </div>
       </details>
     </div>
@@ -688,20 +689,18 @@
 
   <!-- API keys live in their own "Keys" tab now (last tab). -->
 
-  <!-- Languages -->
-  <section>
-    <div class="lbl">Translate to <span class="hint">first = your language, also the Live voice</span></div>
-    <div class="chips" id="chips"></div>
-    <div class="ac">
-      <input type="text" id="langSearch" placeholder="Add a language…" autocomplete="off" />
-      <div class="menu" id="langMenu"></div>
-    </div>
-  </section>
+  <!-- The language is the "Translate into" row at the top; a second subtitle language lives in Translation options. -->
 
   <!-- Translation options -->
   <section>
     <details class="customize" id="transFold">
       <summary>Translation options <span class="hint" id="transVal"></span></summary>
+      <div class="lbl" style="margin-top:9px;">Subtitle languages <span class="hint">the first is yours; add one for a second line</span></div>
+      <div class="chips" id="chips"></div>
+      <div class="ac">
+        <input type="text" id="langSearch" placeholder="Add a language…" autocomplete="off" />
+        <div class="menu" id="langMenu"></div>
+      </div>
       <div class="row" style="margin-top:7px;">
         <label class="switch"><input type="checkbox" id="keepNames" /><span class="slider"></span></label>
         <label for="keepNames">Keep names &amp; brands untranslated</label>
