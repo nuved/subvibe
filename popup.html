@@ -427,7 +427,7 @@
     @font-face { font-family: "Baloo 2"; font-weight: 800; font-display: swap;
       src: url("fonts/Baloo2-ExtraBold-latin.woff2") format("woff2"); }
     .prevwrap { min-height: 84px; padding: 12px 8px; box-sizing: border-box; border-radius: var(--radius); border: 1px solid var(--border); overflow: hidden;
-      display: flex; flex-direction: column; gap: 5px; align-items: center; justify-content: center; margin-bottom: 8px;
+      display: flex; flex-direction: column; gap: 5px; align-items: center; justify-content: center; margin-bottom: 0;
       background: linear-gradient(135deg, #232c3d 0%, #0e1420 55%, #1b2436 100%); }
     .prevtext { font-size: 14px; white-space: nowrap; }
     .presets button { position: relative; }
@@ -745,18 +745,7 @@
   </section>
   </div><!-- /#translateOnly -->
 
-  <!-- Advanced — the subtitle-engine debug overlay. Belongs with translation
-       (it inspects the caption/cuelist engine), so it lives in this tab. -->
-  <section>
-    <details class="customize" id="advFold" name="subFolds">
-      <summary>Advanced <span class="hint">debug overlay</span></summary>
-      <div class="row" style="margin-top:7px;">
-        <label class="switch"><input type="checkbox" id="dbgHud" /><span class="slider"></span></label>
-        <label for="dbgHud">Debug overlay</label>
-        <span class="info" title="Shows the engine's internals on the video (mode, playhead, caption-file pipeline) — screenshot it when reporting a bug">i</span>
-      </div>
-    </details>
-  </section>
+  <!-- The debug switch lives on the gear page (Keys): one option did not earn a fold here (operator, 2026-12-04). -->
 
   <!-- This video — cache + SRT for this clip. Bottom of the Translate tab, and
        shown ONLY here (not global, not on the Style tab). -->
@@ -823,52 +812,69 @@
   </div>
 
   <div class="pane" data-pane="style" hidden>
-  <!-- Appearance -->
+  <!-- The Style tab: the preview stays in sight, and under it closed folds that open one at a time
+       (name="styleFolds"), so the tab never grows long (operator, 2026-12-04: Appearance and what sat
+       under it stayed open). Each closed fold says its current value. -->
   <section>
-    <details class="customize" id="lookFold" name="styleFolds" open>
-      <summary>Appearance <span class="hint" id="lookVal"></span></summary>
-      <div class="prevwrap" id="stylePrev"><span class="prevtext" id="stylePrevText"></span><span class="prevtext" id="stylePrevTr" dir="auto"></span></div>
+    <div class="prevwrap" id="stylePrev"><span class="prevtext" id="stylePrevText"></span><span class="prevtext" id="stylePrevTr" dir="auto"></span></div>
+  </section>
+  <section>
+    <details class="customize" id="lookFold" name="styleFolds">
+      <summary>Look <span class="hint" id="lookVal"></span></summary>
       <div class="presets" id="presetRow"></div>
-      <div class="row" style="margin-top:10px; margin-bottom:2px;">
-        <span style="color:var(--muted);">Highlight</span>
-        <span class="hint">the karaoke color as words are spoken</span>
-      </div>
-      <div class="presets" id="hlRow"></div>
       <div class="row" style="margin-top:10px;">
         <span style="min-width:58px; color:var(--muted);">Size</span>
         <input type="range" id="sizeRange" min="12" max="50" step="1" style="flex:1;"
           title="Relative to the standard subtitle size — scales with the video, so it stays right in fullscreen" />
         <span class="sizeval" id="sizeVal"></span>
       </div>
-      <details class="customize">
-        <summary>Customize <span class="hint" id="customHint">font · color · background · outline</span></summary>
-        <div class="row">
-          <span style="min-width:58px; color:var(--muted);">Font</span>
-          <select id="styleFont" style="flex:1;"></select>
-        </div>
-        <div class="row" id="styleRtlFontRow" hidden>
-          <span style="min-width:58px; color:var(--muted);" id="styleRtlFontName">Persian</span>
-          <select id="styleRtlFont" style="flex:1;"></select>
-        </div>
-        <div class="row">
-          <span style="min-width:58px; color:var(--muted);">Text</span>
-          <input type="color" id="styleColor" value="#ffffff" title="Text color" />
-          <span style="color:var(--muted); margin-left:4px;">Edge</span>
-          <select id="styleEdge" style="flex:1;" title="Outline / shadow around the letters">
-            <option value="">The look's own</option>
-            <option value="shadow">Soft shadow</option>
-            <option value="outline">Outline</option>
-            <option value="none">None</option>
-          </select>
-        </div>
-        <div class="row">
-          <label class="switch"><input type="checkbox" id="styleBg" /><span class="slider"></span></label>
-          <label for="styleBg">Background</label>
-          <input type="color" id="styleBgColor" value="#080a0e" title="Background color" />
-          <input type="range" id="styleBgOpacity" min="0" max="100" step="1" style="flex:1;" title="Background opacity" />
-        </div>
-        <div class="row"><button class="resetstyle" id="styleReset">↺ Back to the look as designed</button></div>
-      </details>
+    </details>
+  </section>
+  <section>
+    <details class="customize" id="hlFold" name="styleFolds">
+      <summary>Word highlight <span class="hint" id="hlVal"></span></summary>
+      <div class="row">
+        <label class="switch"><input type="checkbox" id="karaokeHl" /><span class="slider"></span></label>
+        <label for="karaokeHl">Highlight spoken words</label>
+      </div>
+      <div class="hint" style="margin-top:8px;">The color a word takes while it is spoken</div>
+      <div class="presets" id="hlRow"></div>
+    </details>
+  </section>
+  <section>
+    <details class="customize" id="customFold" name="styleFolds">
+      <summary>Customize <span class="hint" id="customHint">font · color · background · outline</span></summary>
+      <div class="row">
+        <span style="min-width:58px; color:var(--muted);">Font</span>
+        <select id="styleFont" style="flex:1;"></select>
+      </div>
+      <div class="row" id="styleRtlFontRow" hidden>
+        <span style="min-width:58px; color:var(--muted);" id="styleRtlFontName">Persian</span>
+        <select id="styleRtlFont" style="flex:1;"></select>
+      </div>
+      <div class="row">
+        <span style="min-width:58px; color:var(--muted);">Text</span>
+        <input type="color" id="styleColor" value="#ffffff" title="Text color" />
+        <span style="color:var(--muted); margin-left:4px;">Edge</span>
+        <select id="styleEdge" style="flex:1;" title="Outline / shadow around the letters">
+          <option value="">The look's own</option>
+          <option value="shadow">Soft shadow</option>
+          <option value="outline">Outline</option>
+          <option value="none">None</option>
+        </select>
+      </div>
+      <div class="row">
+        <label class="switch"><input type="checkbox" id="styleBg" /><span class="slider"></span></label>
+        <label for="styleBg">Background</label>
+        <input type="color" id="styleBgColor" value="#080a0e" title="Background color" />
+        <input type="range" id="styleBgOpacity" min="0" max="100" step="1" style="flex:1;" title="Background opacity" />
+      </div>
+      <div class="row"><button class="resetstyle" id="styleReset">↺ Back to the look as designed</button></div>
+    </details>
+  </section>
+  <section>
+    <details class="customize" id="linesFold" name="styleFolds">
+      <summary>Lines <span class="hint" id="linesVal"></span></summary>
       <div class="row">
         <label class="switch"><input type="checkbox" id="showOriginal" /><span class="slider"></span></label>
         <label for="showOriginal">Also show the original line</label>
@@ -880,10 +886,11 @@
           <button type="button" class="segopt" data-big="tr"><b><span id="bigTrName">Translation</span> big</b><small>follow the story, spoken line small</small></button>
         </div>
       </div>
-      <div class="row">
-        <label class="switch"><input type="checkbox" id="karaokeHl" /><span class="slider"></span></label>
-        <label for="karaokeHl">Highlight spoken words</label>
-      </div>
+    </details>
+  </section>
+  <section data-extra="board">
+    <details class="customize" id="boardFold" name="styleFolds">
+      <summary>Story board <span class="hint">beside the video · tips</span></summary>
       <div class="row" data-extra="board">
         <label class="switch"><input type="checkbox" id="storyBoard" /><span class="slider"></span></label>
         <label for="storyBoard" title="Every chunk with its translation beside the video (YouTube's side column, a drawer on other players), tips on ﹖, karaoke, repeat and slower listening">Story board beside the video</label>
@@ -1086,6 +1093,13 @@
         <div id="tmdbKeyStatus">Without it the board still shows Netflix's own episode data and names from the model, without photos.</div>
       </div>
     </details>
+  </section>
+  <section>
+    <div class="row" style="margin-top:0;">
+      <label class="switch"><input type="checkbox" id="dbgHud" /><span class="slider"></span></label>
+      <label for="dbgHud">Debug overlay</label>
+      <span class="info" title="For reporting a problem: shows the engine's internals on the video (mode, playhead, caption-file pipeline) and Live's counters in this window. Take a screenshot of it.">i</span>
+    </div>
   </section>
   </div>
 

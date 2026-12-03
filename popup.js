@@ -183,7 +183,7 @@ function refreshKeysSummary() {
 // ── Folds start the way the page is written, every time ─────────────────────
 // A fold used to reopen the way it was left, so one opened once stayed open for ever and the popup grew
 // long and confusing (operator, 2026-12-04). Now each visit starts tidy: the folds are closed, except the
-// looks on the Style tab and the keys on the Keys tab, which are those tabs' own content. Within a tab
+// keys on the Keys tab, which are that tab's own content. Within a tab
 // the folds are an accordion (name="…" in popup.html) and they move smoothly (details.customize there).
 // "settled" marks a fold that has finished opening, so a menu inside it is no longer clipped.
 function initFolds() {
@@ -197,9 +197,9 @@ function initFolds() {
     });
   }
   // Live settings sits above the tabs, outside their accordions: it closes the fold that was open below,
-  // and opening one below closes it, so one fold is open at a time on the whole page. The looks on the
-  // Style tab (lookFold) are that tab's content and are left alone; a fold inside a fold is too.
-  const live = el("liveSettingsFold"), below = ["transFold", "advFold", "dubFold", "timeFold"].map(el).filter(Boolean);
+  // and opening one below closes it, so one fold is open at a time on the whole page. A fold inside a
+  // fold (Voice in Film mode) is left alone.
+  const live = el("liveSettingsFold"), below = [...document.querySelectorAll("details.customize[name]")];
   if (live) {
     live.addEventListener("toggle", () => { if (live.open) below.forEach((d) => { d.open = false; }); });
     below.forEach((d) => d.addEventListener("toggle", () => { if (d.open) live.open = false; }));
@@ -271,9 +271,10 @@ function updateFoldSummaries() {
   txt("voiceVal", sel(gem ? "dubGeminiVoice" : "dubVoice") || sel("ttsProvider"));
   txt("transVal", [el("keepNames").checked ? "keep names" : "",
                    el("keepTerms").value.trim() ? "glossary" : ""].filter(Boolean).join(" · ") || "defaults");
-  txt("lookVal", [sizePct(+el("sizeRange").value),
-                  el("showOriginal").checked ? "dual" : "translation only",
-                  el("karaokeHl").checked ? "karaoke" : ""].filter(Boolean).join(" · "));
+  const lang = (state && state.targets && langMeta(state.targets[0])[1]) || "translation";
+  txt("lookVal", [(PRESETS[state.stylePreset] || PRESETS.classic).label, sizePct(+el("sizeRange").value)].join(" · "));
+  txt("hlVal", el("karaokeHl").checked ? ((HL_STYLES[state.karaokeStyle || "classic"] || {}).label || "on") : "off");
+  txt("linesVal", el("showOriginal").checked ? "both lines · " + (state.bigLine === "tr" ? lang : "spoken line") + " big" : lang + " only");
   const posTxt = { bottom: "bottom", top: "top", auto: "smart", custom: "dragged" }[el("position").value] || "";
   const off = parseFloat(el("syncInput").value) || 0;
   txt("timeVal", [posTxt, off ? fmtSync(off) : ""].filter(Boolean).join(" · "));
@@ -1234,7 +1235,7 @@ chrome.runtime.onMessage.addListener((msg) => {
     // The counters stay, small, under the sentence: "sent" proves capture works, "heard/spoke"
     // prove Gemini responds, "voice" proves playback was scheduled.
     const nums = el("liveNumbers");
-    nums.hidden = !(msg.running && msg.stats && !msg.error && state && state.debugHud); // the counters are for diagnosis: Advanced → Debug overlay shows them
+    nums.hidden = !(msg.running && msg.stats && !msg.error && state && state.debugHud); // the counters are for diagnosis: the gear page's Debug overlay shows them
     if (!nums.hidden) nums.textContent = `Live ${Math.floor(msg.stats.secs / 60)}:${String(msg.stats.secs % 60).padStart(2, "0")} · sent ${msg.stats.upSecs}s audio · heard ${msg.stats.heard} · spoke ${msg.stats.spoke} (${msg.stats.voiceSecs}s voice)`
       + (msg.stats.chunks != null ? ` · out ${msg.stats.chunks}ch/${msg.stats.ints}int/${msg.stats.ctx} → ${msg.stats.tgt}` : "")
       + (msg.stats.lagMs ? ` · voice ${(msg.stats.lagMs / 1000).toFixed(1)} s behind` : "")
