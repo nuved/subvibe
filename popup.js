@@ -2444,6 +2444,7 @@ async function load() {
     clearTimeout(leaveT); clearTimeout(goneT);
     card.classList.remove("leaving", "quick");
     card.hidden = false;
+    parkedAt = lastXY || [0, 0]; // the doors sleep until the mouse has really moved (see arm)
     // Double rAF: the card must PAINT at opacity 0 before .show lands, or the
     // 1.5s fade-in is skipped and it snaps into view.
     requestAnimationFrame(() => requestAnimationFrame(() => card.classList.add("show")));
@@ -2458,8 +2459,17 @@ async function load() {
     clearTimeout(leaveT); clearTimeout(goneT);
     c.classList.toggle("quick", !!quick);
     c.classList.add("leaving"); c.classList.remove("show");
-    goneT = setTimeout(() => { c.hidden = true; c.classList.remove("leaving", "quick"); }, quick ? 800 : 4200);
+    goneT = setTimeout(() => { c.hidden = true; c.classList.remove("leaving", "quick"); parkedAt = lastXY || [0, 0]; }, quick ? 800 : 4200);
   }
+  // The mouse that opened the card is usually still resting on the logo. While the card left it let
+  // the pointer through, and when it was gone the logo was under the pointer again: the hold started
+  // over and the card came back, again and again (operator, 2026-12-04). The doors now sleep from the
+  // moment the card opens until it is gone AND the mouse has moved away from where it rested.
+  let lastXY = null, parkedAt = null;
+  document.addEventListener("mousemove", (e) => {
+    lastXY = [e.clientX, e.clientY];
+    if (parkedAt && el("memoryCard").hidden && Math.hypot(e.clientX - parkedAt[0], e.clientY - parkedAt[1]) > 8) parkedAt = null;
+  }, true);
   // The whole card closes it (the bottom hint says so); the × stays for instinct.
   const closeCard = () => leave(true);
   const close = el("memClose");
@@ -2473,7 +2483,9 @@ async function load() {
     // Resting the mouse on the logo opens it too (operator, 2026-12-03: "when I keep the mouse on logo ...
     // for my father"); until then only the version line did. Both light the logo and his name together.
     let holdT = 0;
-    const arm = () => {
+    const arm = (e) => {
+      if (e) lastXY = [e.clientX, e.clientY];
+      if (parkedAt || !el("memoryCard").hidden) return; // asleep: the card is up, or the mouse has not moved since it left
       clearTimeout(holdT);
       ver.classList.add("arming"); logo.classList.add("arming"); // the 2.5s warming glow is the countdown
       holdT = setTimeout(() => { disarm(); showMemory(); }, 2500);
