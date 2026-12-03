@@ -196,6 +196,14 @@ function initFolds() {
       if (d.open) t = setTimeout(() => d.classList.add("settled"), 460);
     });
   }
+  // Live settings sits above the tabs, outside their accordions: it closes the fold that was open below,
+  // and opening one below closes it, so one fold is open at a time on the whole page. The looks on the
+  // Style tab (lookFold) are that tab's content and are left alone; a fold inside a fold is too.
+  const live = el("liveSettingsFold"), below = ["transFold", "advFold", "dubFold", "timeFold"].map(el).filter(Boolean);
+  if (live) {
+    live.addEventListener("toggle", () => { if (live.open) below.forEach((d) => { d.open = false; }); });
+    below.forEach((d) => d.addEventListener("toggle", () => { if (d.open) live.open = false; }));
+  }
 }
 
 // ── tabs: Subtitles / Style / Learn, plus Keys (opened only via the header gear).
