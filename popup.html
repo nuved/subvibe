@@ -248,6 +248,9 @@
     .lbl a { color: var(--accent); font-weight: 500; font-size: 11px; text-decoration: none; }
     .lbl a:hover { text-decoration: underline; }
     .hint { color: var(--muted); font-weight: 400; font-size: 11px; }
+    .livenote { margin-top: 6px; font-size: 11px; color: var(--muted); }
+    .livenote > summary { cursor: pointer; }
+    .livenote > p { margin: 4px 0 0; line-height: 1.45; color: var(--ink, inherit); overflow-wrap: anywhere; }
     /* "?" help dot: a soft filled disc, warms to the accent on hover/focus; the
        text shows in .svtip below (popup.js), not the OS tooltip. */
     .info { display: inline-grid; place-items: center; width: 18px; height: 18px; margin-left: 6px; flex: none;
@@ -617,7 +620,16 @@
             <option value="5">5 s</option>
           </select>
         </div>
+        <div class="row liverow">
+          <label class="switch"><input type="checkbox" id="liveBrief" /><span class="slider"></span></label>
+          <label for="liveBrief">Tell the interpreter about the video</label>
+          <span class="info" title="Before Live starts, the translator is told the video's title, your kept names and terms, and, where the video has captions, the names and terms heard in it, so they come out right. Reading the captions is one small request on your Gemini key (about $0.001 a video, shown in Activity). Needs Gemini 4 Live Translate.">i</span>
+        </div>
         <div id="liveStatus" class="hint" style="min-height:13px;"></div>
+        <details id="liveNote" class="livenote" hidden>
+          <summary>What the interpreter was told</summary>
+          <p id="liveNoteText"></p>
+        </details>
       </details>
     </div>
   </section>

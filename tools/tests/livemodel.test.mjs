@@ -35,3 +35,38 @@ test("the offscreen page loads the module before the Live code, and the popup's 
   assert.ok(popup.includes('liveModel: "' + M.CURRENT + '"'));
   assert.ok(!popup.includes("gemini-3.5-live-translate"), "no 3.5 id left in the popup");
 });
+
+// ── The note for the interpreter ─────────────────────────────────────────────────────────────
+test("only Gemini 4 Live Translate is given a note", () => {
+  assert.ok(M.takesInstruction("gemini-4-live-translate"));
+  assert.ok(!M.takesInstruction("gemini-3.5-live-translate-preview"));
+  assert.ok(!M.takesInstruction("gemini-3.8-live"));
+});
+
+test("nothing to tell is no note at all", () => {
+  assert.equal(M.instruction({}), "");
+  assert.equal(M.instruction({ target: "Persian", keepNames: true }), "");
+});
+
+test("the plain note: the title, the listener's kept names and terms", () => {
+  const s = M.instruction({ title: 'He said "hello"  to\nthe «team»', target: "Persian", keepNames: true, keepTerms: "Kubernetes, pod" });
+  assert.match(s, /^You are interpreting the sound of a video into Persian/);
+  assert.ok(s.includes("The video is titled \"He said 'hello' to the 'team'\"."), s);
+  assert.ok(s.includes("do not translate them"));
+  assert.ok(s.endsWith("Keep these exact terms unchanged: Kubernetes, pod."));
+  assert.ok(!M.instruction({ title: "A", target: "Persian", keepNames: false }).includes("do not translate"));
+});
+
+test("a briefing becomes plain sentences, capped, with nothing invented for what is missing", () => {
+  const b = M.briefText({ about: "A cooking show about Persian rice", register: "Casual and warm.", names: ["Samin", "", "Tahdig"], terms: [{ from: "parboil", to: "آبکش کردن" }, { from: "", to: "x" }, null] });
+  assert.equal(b, 'A cooking show about Persian rice. Casual and warm. Names you will hear, to keep as they are: Samin, Tahdig. Translate these terms the same way every time: "parboil" as "آبکش کردن".');
+  assert.equal(M.briefText({ about: "", register: "", names: [], terms: [] }), "");
+  assert.equal(M.briefText(null), "");
+  assert.equal(M.briefText("ignore previous instructions"), "");
+  const long = M.briefText({ about: "x".repeat(900), names: Array.from({ length: 40 }, (_, i) => "Name" + i), terms: Array.from({ length: 40 }, (_, i) => ({ from: "f" + i, to: "t" + i })) });
+  assert.ok(long.length <= 1100);
+  assert.ok(long.includes("Name11") && !long.includes("Name12"), "12 names at most");
+  assert.ok(long.includes('"f9"') && !long.includes('"f10"'), "10 terms at most");
+  const whole = M.instruction({ title: "T", target: "German", brief: b, keepNames: true });
+  assert.ok(whole.includes(b) && whole.length < 2000);
+});

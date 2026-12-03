@@ -55,7 +55,10 @@ to the provider you selected, authenticated with **your** API key:
 - **Captured audio during Live Translate**, only while you have pressed Start: the current
   tab’s audio (or, if you pick one, an input device) streams to Google’s Gemini Live API with
   your key to produce translated speech and captions. Nothing is recorded or stored; the
-  stream ends the moment you press Stop or close the tab.
+  stream ends the moment you press Stop or close the tab. With “Tell the interpreter about the
+  video” on (the default), Google also gets, at Start, the video’s title, your kept names and
+  terms and, where the video has captions, up to 40 of its caption lines: one request with your
+  key, sent with `store: false` so Google keeps no copy, to learn the names and terms heard in it.
 
 - **With Claude Code instead of a key** (optional, only after you install its bridge): the same
   text goes to a small program on your own computer (`~/.subvibe/`), which hands it to the

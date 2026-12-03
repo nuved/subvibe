@@ -40,6 +40,11 @@
       if (msg.setup) {
         // window.__fake.refuse = a model id this "server" closes on at setup, the way Google
         // does for an id the key can't use (close code + reason, no setupComplete).
+        // window.__fake.refuseNote: this "server" closes on any setup that carries a systemInstruction.
+        if (window.__fake.refuseNote && msg.setup.systemInstruction) {
+          setTimeout(() => { this.closed = true; this.readyState = FakeWS.CLOSED; this.onclose && this.onclose({ code: 1007, reason: "Invalid JSON payload received. Unknown name \"systemInstruction\" at 'setup'" }); }, 10);
+          return;
+        }
         if (window.__fake.refuse && msg.setup.model === "models/" + window.__fake.refuse) {
           setTimeout(() => { this.closed = true; this.readyState = FakeWS.CLOSED; this.onclose && this.onclose({ code: 1008, reason: msg.setup.model + " is not found for API version v1beta" }); }, 10);
           return;
@@ -85,5 +90,6 @@
     wsCount: () => FakeWS.instances.length,
     all: () => FakeWS.instances.slice(),
     refuse: "", // a model id the fake server closes on at setup
+    refuseNote: false, // close on a setup that carries a systemInstruction
   };
 })();

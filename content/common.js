@@ -4193,6 +4193,18 @@
   chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     if (!msg) return;
     if (msg.type === "GET_CLIP") { sendResponse({ base: lastCacheBase || clipBaseId(), title: SV_TITLE.clean(document.title) }); return; } // popup → "this video" cache + per-clip settings
+    if (msg.type === "GET_LIVE_CONTEXT") {
+      // Live start → what this video is, for the interpreter's note (background liveNote):
+      // the title and up to 40 of its own caption lines, spread over the whole video.
+      const lines = [];
+      try {
+        const v = adapter?.getVideoEl?.() || document.querySelector("video");
+        const cues = (v && getAllCues(v)) || [], step = Math.max(1, Math.floor(cues.length / 40));
+        for (let i = 0; i < cues.length && lines.length < 40; i += step) { const t = String((cues[i] && (cues[i].text || cues[i].original)) || "").replace(/\s+/g, " ").trim(); if (t) lines.push(t.slice(0, 160)); }
+      } catch (e) { /* no caption track: the title alone goes */ }
+      sendResponse({ base: lastCacheBase || clipBaseId(), title: SV_TITLE.clean(document.title), lines });
+      return;
+    }
     if (msg.type === "SV_SEEK") {
       // Learn tab time chip → jump the video to where a word was said (shadowing).
       const v = adapter?.getVideoEl?.() || document.querySelector("video");

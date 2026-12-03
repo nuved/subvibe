@@ -11,7 +11,7 @@
 // exists); the Firefox build runs it as an EVENT PAGE (importScripts is a
 // worker-only API) where build.sh lists these files in background.scripts
 // instead — same globalThis globals either way, so guard rather than crash.
-if (typeof importScripts === "function") importScripts("shared/edition.js", "shared/pricing.js", "shared/leitner.js", "shared/stopwords.js", "shared/vocab.js", "shared/simplify.js", "shared/shot.js", "shared/cli.js", "shared/dossier.js", "shared/tmdb.js", "shared/keycheck.js", "shared/skill.js");
+if (typeof importScripts === "function") importScripts("shared/edition.js", "shared/livemodel.js", "shared/pricing.js", "shared/leitner.js", "shared/stopwords.js", "shared/vocab.js", "shared/simplify.js", "shared/shot.js", "shared/cli.js", "shared/dossier.js", "shared/tmdb.js", "shared/keycheck.js", "shared/skill.js");
 
 const OPENAI_CHAT = "https://api.openai.com/v1/chat/completions";
 const TRANSLATE_MODEL = "gpt-4o-mini";
@@ -2239,6 +2239,86 @@ async function logCall(rec) {
   } catch {}
 }
 
+// ── Live Translate: the note for the interpreter ───────────────────────────────────────────────
+// Gemini 4 Live Translate reads a short note at setup (shared/livemodel.js). SubVibe writes it
+// from what it has: the video's title, the listener's kept names and terms, and, when the page
+// has a caption track, a briefing a cheap text model writes from a sample of those lines (names
+// heard, how people speak, a few terms with one fixed translation). The briefing runs on the
+// Gemini key Live already needs, so every Live user has it and the text goes to the company that
+// hears the sound anyway. Model and prices: ai.google.dev/gemini-api/docs/pricing, read
+// 2026-12-03 (gemini-3.5-flash-lite, stable, $0.30 in / $2.50 out per 1M, thinking "minimal").
+// The call is the Interactions API as documented, stateless (store:false: nothing kept by Google).
+const LIVE_BRIEF_MODEL = "gemini-3.5-flash-lite";
+const GEMINI_INTERACTIONS = "https://generativelanguage.googleapis.com/v1beta/interactions";
+const LIVE_BRIEF_WAIT_MS = 2500; // Start never waits longer than this for a briefing; a late one is kept for the next start
+const LIVE_BRIEF_MIN_LINES = 6;  // fewer caption lines than this say too little: the title alone goes
+const LIVE_BRIEF_SCHEMA = { type: "object", properties: {
+  about: { type: "string" }, register: { type: "string" }, names: { type: "array", items: { type: "string" } },
+  terms: { type: "array", items: { type: "object", properties: { from: { type: "string" }, to: { type: "string" } }, required: ["from", "to"] } },
+}, required: ["about", "register", "names", "terms"] };
+function liveBriefPrompt(target) {
+  return `You prepare a simultaneous interpreter who will translate the sound of a video into ${target}. The user message is JSON: {"title":"…","lines":[…a sample of the video's own subtitle lines, in order…]}. ` +
+    `Return STRICT JSON {"about":"…","register":"…","names":["…"],"terms":[{"from":"…","to":"…"}]}, all in English except "to". ` +
+    `about = one sentence: what kind of video this is and its topic. register = one sentence telling the interpreter how to speak so it matches the speakers (casual or formal, slang, jokes, technical). ` +
+    `names = up to 12 proper names (people, places, teams, brands, titles) that appear in the title or the lines and should be said as they are. ` +
+    `terms = up to 10 technical or recurring terms from the lines whose translation should stay the same every time: "from" exactly as in the lines, "to" the natural ${target} term. ` +
+    `Use ONLY what the title and the lines show: never guess a name, a plot or a fact; an empty list or "" is right when unsure.`;
+}
+const liveBriefBusy = new Map();
+let liveNoteText = ""; // what this session's interpreter was told; the popup shows it
+function liveBrief(key, cx, target, targetCode) {
+  const id = "livebrief:" + cx.base + "|" + targetCode;
+  if (liveBriefBusy.has(id)) return liveBriefBusy.get(id);
+  const p = (async () => {
+    const hit = await idbVocabGet(id).catch(() => null);
+    if (hit && hit.text) return hit.text;
+    const lines = (Array.isArray(cx.lines) ? cx.lines : []).map((l) => String(l).slice(0, 160)).filter(Boolean).slice(0, 40);
+    if (!key || lines.length < LIVE_BRIEF_MIN_LINES) return "";
+    const started = Date.now(), title = String(cx.title || "").slice(0, 160);
+    const row = { ts: started, site: "live", title: "Live briefing: " + title.slice(0, 40), kind: "enrich", lines: lines.length, provider: "gemini", model: LIVE_BRIEF_MODEL };
+    try {
+      const res = await fetch(GEMINI_INTERACTIONS, {
+        method: "POST",
+        headers: { "x-goog-api-key": key, "Content-Type": "application/json", "Api-Revision": "2026-05-20" },
+        body: JSON.stringify({ model: LIVE_BRIEF_MODEL, store: false, system_instruction: liveBriefPrompt(target), input: JSON.stringify({ title, lines }),
+          response_format: { type: "text", mime_type: "application/json", schema: LIVE_BRIEF_SCHEMA } }),
+      });
+      const txt = await res.text();
+      if (!res.ok) throw new Error("HTTP " + res.status + " " + txt.slice(0, 160));
+      const data = JSON.parse(txt);
+      const out = (data.steps || []).filter((s) => s && s.type === "model_output").flatMap((s) => s.content || []).filter((c) => c && c.type === "text").map((c) => c.text).join("");
+      const text = SV_LIVEMODEL.briefText(SV_VOCAB.parseLooseJSON(out));
+      const u = data.usage || {};
+      await logCall({ ...row, ms: Date.now() - started, inTok: u.total_input_tokens || 0, outTok: (u.total_output_tokens || 0) + (u.total_thought_tokens || 0), ok: true });
+      if (text) await idbVocabPut(id, { text, at: Date.now() });
+      return text;
+    } catch (e) {
+      await logCall({ ...row, ms: Date.now() - started, inTok: 0, outTok: 0, ok: false, err: String((e && e.message) || e).slice(0, 200) });
+      return "";
+    }
+  })().finally(() => liveBriefBusy.delete(id));
+  liveBriefBusy.set(id, p);
+  return p;
+}
+// What Live tells the interpreter for this start: { instruction, briefed }. Never throws, and
+// never holds Start longer than the page's 600 ms answer plus LIVE_BRIEF_WAIT_MS.
+async function liveNote(msg, tabId) {
+  try {
+    const st = await chrome.storage.local.get(["liveBrief", "keepNames", "keepTerms", "geminiKey"]);
+    if (st.liveBrief === false || !SV_LIVEMODEL.takesInstruction(SV_LIVEMODEL.resolve(msg.model))) return { instruction: "", briefed: false };
+    const wait = (ms, v) => new Promise((r) => setTimeout(() => r(v), ms));
+    let cx = null;
+    if (tabId != null) cx = await Promise.race([chrome.tabs.sendMessage(tabId, { type: "GET_LIVE_CONTEXT" }).catch(() => null), wait(600, null)]);
+    let title = String((cx && cx.title) || "").trim();
+    if (!title && tabId != null) { const tab = await chrome.tabs.get(tabId).catch(() => null); title = String((tab && tab.title) || "").replace(/^\(\d+\+?\)\s*/, "").trim(); }
+    const o = { title, target: msg.target, keepNames: st.keepNames !== false, keepTerms: st.keepTerms || "" };
+    let brief = "";
+    if (cx && cx.base) brief = await Promise.race([liveBrief(st.geminiKey, { base: cx.base, title, lines: cx.lines }, msg.target || "the target language", msg.targetCode || ""), wait(LIVE_BRIEF_WAIT_MS, "")]);
+    return { instruction: SV_LIVEMODEL.instruction({ ...o, brief }), briefed: !!brief };
+  } catch (e) { return { instruction: "", briefed: false }; }
+}
+// ── end: the note for the interpreter ──
+
 // ─── Installation hook ───────────────────────────────────────────────────────
 
 // First run only — never on update: the welcome page sets up language + key.
@@ -3036,7 +3116,11 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
             liveTabId = tabs && tabs[0] ? tabs[0].id : null;
           }
           liveActive = true;
+          let note = { instruction: "", briefed: false };
           try {
+            // Asked for before the capture page opens, so the two waits overlap; it is read
+            // before the stream id is minted (an id not used within seconds is dead).
+            const noteP = liveNote(msg, liveTabId);
             await ensureOffscreen();
             // A just-created document may still be parsing its scripts when a
             // broadcast goes out — a lost LIVE_START was an eternal
@@ -3047,6 +3131,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
               if (!ready) await new Promise((r) => setTimeout(r, 150));
             }
             if (!ready) throw new Error("loaded but never answered the ready ping");
+            note = await noteP;
             let streamId = null;
             if (msg.wantTab) {
               // Minted HERE, not in the popup: without consumerTabId a stream
@@ -3062,12 +3147,13 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
             // Hand the key over instead of letting the capture page read
             // storage itself — one less await over there that could stall.
             const { geminiKey } = await chrome.storage.local.get("geminiKey");
-            chrome.runtime.sendMessage({ type: "LIVE_START", key: geminiKey || "", streamId, origVol: msg.origVol, deviceId: msg.deviceId, target: msg.target, targetCode: msg.targetCode, model: msg.model, sync: msg.sync }).catch(() => {});
+            chrome.runtime.sendMessage({ type: "LIVE_START", key: geminiKey || "", streamId, origVol: msg.origVol, deviceId: msg.deviceId, target: msg.target, targetCode: msg.targetCode, model: msg.model, sync: msg.sync, instruction: note.instruction }).catch(() => {});
           } catch (e) {
             liveActive = false;
             chrome.runtime.sendMessage({ type: "LIVE_STATE", running: false, error: "capture page: " + (e.message || e) }).catch(() => {});
           }
-          sendResponse({ ok: true });
+          liveNoteText = liveActive ? note.instruction : "";
+          sendResponse({ ok: true, note: liveNoteText, briefed: note.briefed }); // the popup shows what the interpreter was told
           break;
         }
         case "LIVE_END": // popup→background; forwarded to the capture page as LIVE_STOP
@@ -3078,7 +3164,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           sendResponse({ ok: true });
           break;
         case "LIVE_QUERY":
-          sendResponse({ running: liveActive, tabId: liveTabId, hasOffscreen }); // hasOffscreen=false on Firefox (no offscreen API) → popup marks Live as Chrome-only
+          sendResponse({ running: liveActive, tabId: liveTabId, hasOffscreen, note: liveActive ? liveNoteText : "" }); // hasOffscreen=false on Firefox (no offscreen API) → popup marks Live as Chrome-only
           break;
         case "LIVE_TEXT":
           if (liveTabId != null) chrome.tabs.sendMessage(liveTabId, { type: "LIVE_LINE", original: msg.original, translated: msg.translated }).catch(() => {});
@@ -3420,6 +3506,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           }
           break;
         }
+        case "LIVE_NOTE_DROPPED": liveNoteText = ""; sendResponse({ ok: true }); break; // capture page → Google refused the setup with the note
         case "LIVE_SYNC": sendResponse({ ok: true }); break; // popup → the capture page hears it directly; nothing to do here
         case "TIPS_ESTIMATE": {
           // What one tip call costs on the provider in use, from its last 20 tip calls (null before the first).

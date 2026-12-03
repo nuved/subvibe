@@ -29,6 +29,8 @@
   window.__edition = new URLSearchParams(location.search).get("edition") || "store";
   globalThis.SV_EDITION = Object.assign(SV_EDITION.make(window.__edition), { make: SV_EDITION.make });
   window.__types = [];
+  window.__listeners = []; // the overlay's own message listeners, so the driver can ask it what the background asks
+  chrome.runtime.onMessage.addListener = (fn) => { window.__listeners.push(fn); };
   const realSend = chrome.runtime.sendMessage;
   chrome.runtime.sendMessage = (msg, cb) => { window.__types.push(msg && msg.type); return realSend(msg, cb); };
 </script>

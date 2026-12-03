@@ -64,6 +64,37 @@ window.__run = async function () {
   F.dispatch({ type: "LIVE_STOP" });
   await sleep(100);
 
+  // The note for the interpreter (Gemini 4 only): sent as the setup's systemInstruction.
+  const NOTE = 'You are interpreting the sound of a video into Persian for one listener who is watching it. The video is titled "Kubernetes in 100 seconds".';
+  const setups = (from) => F.all().slice(from).map((w) => { const f = w.frames.find((x) => x.setup); return f && f.setup; });
+  let n0 = F.wsCount();
+  F.dispatch({ type: "LIVE_START", deviceId: "", target: "Persian", targetCode: "fa", model: "", instruction: NOTE });
+  await sleep(700);
+  let ss = setups(n0);
+  check("the note goes in the Gemini 4 setup as a Content object, beside the translate setup", ss.length === 1 && ss[0].model === "models/gemini-4-live-translate" && ss[0].systemInstruction && ss[0].systemInstruction.parts[0].text === NOTE && ss[0].generationConfig.translationConfig.targetLanguageCode === "fa", ss.map((x) => x && x.systemInstruction));
+  F.dispatch({ type: "LIVE_STOP" });
+  await sleep(100);
+
+  // Google refuses the setup with the note: the same model again without it, and the session runs.
+  n0 = F.wsCount(); F.sent.length = 0; F.refuseNote = true;
+  F.dispatch({ type: "LIVE_START", deviceId: "", target: "Persian", targetCode: "fa", model: "", instruction: NOTE });
+  await sleep(1300);
+  ss = setups(n0);
+  check("a refused note is dropped and Gemini 4 is tried again, not the 3.5 preview", ss.length === 2 && !!ss[0].systemInstruction && !ss[1].systemInstruction && ss[1].model === "models/gemini-4-live-translate", ss.map((x) => x && [x.model, !!x.systemInstruction]));
+  check("the popup is told the note was dropped, and the session runs", F.sent.some((m) => m.type === "LIVE_NOTE_DROPPED") && F.sent.filter((m) => m.type === "LIVE_STATE").pop().running === true);
+  F.dispatch({ type: "LIVE_STOP" });
+  await sleep(100);
+
+  // Gemini 4 itself refused (unknown model): that is not about the note; the 3.5 preview gets no note.
+  n0 = F.wsCount(); F.sent.length = 0; F.refuseNote = false; F.refuse = "gemini-4-live-translate";
+  F.dispatch({ type: "LIVE_START", deviceId: "", target: "Persian", targetCode: "fa", model: "", instruction: NOTE });
+  await sleep(1200);
+  F.refuse = "";
+  ss = setups(n0);
+  check("the 3.5 fallback never gets the note", ss.length === 2 && ss[1].model === "models/gemini-3.5-live-translate-preview" && !ss[1].systemInstruction && !F.sent.some((m) => m.type === "LIVE_NOTE_DROPPED"), ss.map((x) => x && [x.model, !!x.systemInstruction]));
+  F.dispatch({ type: "LIVE_STOP" });
+  await sleep(100);
+
   const fails = out.filter((r) => !r.ok);
   document.title = fails.length ? `FAIL ${fails.length}/${out.length}` : `PASS ${out.length}/${out.length}`;
   document.getElementById("out").textContent = out.map((r) => `${r.ok ? "PASS" : "FAIL"}  ${r.name}${r.detail !== undefined ? "  " + JSON.stringify(r.detail) : ""}`).join("\n");

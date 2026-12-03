@@ -22,6 +22,10 @@
       // A translated line on the video: the one thing both editions must do.
       const line = await until(() => { const o = document.getElementById("copilot-subs"); return o && /EN·/.test(o.textContent) ? o : null; }, 25000);
       R.checks.translatedOnVideo = !!line;
+      // Live's question to the page (background liveNote): the title and a sample of the caption lines.
+      const lc = await new Promise((res) => { let got = null; for (const fn of window.__listeners || []) fn({ type: "GET_LIVE_CONTEXT" }, {}, (r) => { got = got || r; }); res(got); });
+      R.liveContext = lc && { base: lc.base, title: lc.title, n: lc.lines.length, first: lc.lines[0] };
+      R.checks.liveContext = !!(lc && lc.base && typeof lc.title === "string" && lc.lines.length >= 3 && lc.lines.every((l) => typeof l === "string" && l && l.length <= 160));
       await sleep(5000); // time for a board, a tip or a word-pool request to show up if anything still starts one
       const types = window.__types.slice(); R.types = [...new Set(types)];
       const board = !!document.getElementById("sv-board"), hint = !!document.querySelector("#copilot-subs .copilot-subs__hint");
