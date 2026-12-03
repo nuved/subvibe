@@ -1,0 +1,55 @@
+// Live's lines on the video: one row that fills from its start and turns when full (content/common.js, liveFitStep).
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import vm from "node:vm";
+
+const src = fs.readFileSync(new URL("../../content/common.js", import.meta.url), "utf8");
+const block = src.slice(src.indexOf("// LIVE-FIT-BEGIN"), src.indexOf("// LIVE-FIT-END"));
+const ctx = {}; vm.createContext(ctx); vm.runInContext(block + "\nthis.liveFitStep = liveFitStep;", ctx);
+const step = ctx.liveFitStep;
+// A row that holds 20 characters.
+const most = (words, from) => { let k = words.length - from; while (k > 1 && words.slice(from, from + k).join(" ").length > 20) k--; return k; };
+const shown = (text, r) => text.split(" ").slice(r.from, r.to).join(" ");
+
+test("a growing line keeps its first word until the row is full", () => {
+  const st = { src: "", from: 0, n: 0 };
+  let text = "";
+  for (const w of ["one", "two", "three", "four"]) { text = text ? text + " " + w : w; const r = step(st, text, most); assert.equal(r.from, 0); assert.equal(shown(text, r), text); assert.equal(r.waiting, false); }
+});
+
+test("a full row turns: the next words start a new row, none is skipped", () => {
+  const st = { src: "", from: 0, n: 0 };
+  const seen = [];
+  let text = "";
+  for (const w of "alpha beta gamma delta epsilon zeta eta theta iota kappa".split(" ")) {
+    text = text ? text + " " + w : w;
+    const r = step(st, text, most);
+    assert.ok(shown(text, r).length <= 20, "one row: " + shown(text, r));
+    for (const x of shown(text, r).split(" ")) if (!seen.includes(x)) seen.push(x);
+  }
+  assert.deepEqual(seen, "alpha beta gamma delta epsilon zeta eta theta iota kappa".split(" "));
+});
+
+test("a burst that overfills the row fills it first and turns on the next update", () => {
+  const st = { src: "", from: 0, n: 0 };
+  step(st, "alpha beta", most);
+  const text = "alpha beta gamma delta epsilon zeta";
+  const a = step(st, text, most);
+  assert.equal(shown(text, a), "alpha beta gamma"); assert.equal(a.waiting, true);
+  const b = step(st, text, most); // the timer, or the next words
+  assert.equal(shown(text, b), "delta epsilon zeta"); assert.equal(b.waiting, false);
+});
+
+test("a new page from the interpreter starts the row again", () => {
+  const st = { src: "", from: 0, n: 0 };
+  step(st, "alpha beta gamma delta epsilon", most); step(st, "alpha beta gamma delta epsilon", most);
+  const r = step(st, "Next", most);
+  assert.equal(r.from, 0); assert.equal(shown("Next", r), "Next");
+});
+
+test("one word longer than the row is still shown", () => {
+  const st = { src: "", from: 0, n: 0 };
+  const r = step(st, "Donaudampfschifffahrtsgesellschaft", most);
+  assert.equal(r.to - r.from, 1);
+});

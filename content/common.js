@@ -3983,20 +3983,63 @@
     }
     setStatus("Live Translate — listening…");
   }
+  // One row per Live line, filled from a fixed start. Measured on the operator's video (2026-12-03): a
+  // 90-character page wrapped at 24em, so the translated line went from 35 to 65 px high and pushed the
+  // spoken line up 30 px and back, and being centred, every new word moved all the words before it.
+  // Now a line never wraps, and the line being read starts at the edge of a centred column
+  // (styles/overlay.css, .copilot-live) and grows in its reading direction; when the row is full, the next
+  // words start a new row. A burst
+  // that overfills the row first fills it, and turns on the next update, so no word is skipped.
+  // LIVE-FIT-BEGIN
+  function liveFitStep(st, text, most) {
+    if (!(text.startsWith(st.src) || st.src.startsWith(text))) { st.from = 0; st.n = 0; } // a new page from the interpreter
+    st.src = text;
+    const words = text.split(" ");
+    if (st.from >= words.length) { st.from = 0; st.n = 0; }
+    let k = most(words, st.from);                       // how many words fit on the row, from st.from (at least 1)
+    if (st.from + k < words.length && k <= st.n) { st.from += k; k = most(words, st.from); } // the row was already full
+    st.n = k;
+    return { from: st.from, to: st.from + k, waiting: st.from + k < words.length };
+  }
+  // LIVE-FIT-END
+  const liveFit = { __orig: { src: "", from: 0, n: 0 }, __live: { src: "", from: 0, n: 0 } };
+  let liveFitT = 0;
+  function liveFitLine(row, key, text) {
+    const fits = () => row.scrollWidth <= row.clientWidth + 1;
+    const most = (words, from) => {
+      let k = words.length - from;
+      setLineText(row, words.slice(from, from + k).join(" "));
+      while (k > 1 && !fits()) { k--; setLineText(row, words.slice(from, from + k).join(" ")); }
+      return k;
+    };
+    return liveFitStep(liveFit[key], text, most).waiting;
+  }
   async function liveShow(orig, out) {
     const settings = await getSettings();
     await liveEnter();
     const overlay = document.getElementById("copilot-subs");
     if (!overlay) return;
+    overlay.classList.add("copilot-live");
     const rows = overlay.querySelectorAll(".copilot-subs__line");
     const ro = rows[0], rt = rows[1];
     // Subtitles "Off" means off here too: the voice goes on, nothing is written on the video.
     if (!settings.enabled) { rows.forEach((r) => (r.style.display = "none")); return; }
+    let waiting = false; // words that did not fit the row yet
     if (ro) {
-      if (settings.origWanted && orig) { setLineText(ro, orig); ro.style.display = "block"; ro.dir = isRTL(orig) ? "rtl" : "ltr"; }
+      if (settings.origWanted && orig) { ro.style.display = "block"; ro.dir = isRTL(orig) ? "rtl" : "ltr"; waiting = liveFitLine(ro, "__orig", orig) || waiting; }
       else ro.style.display = "none";
     }
-    if (rt && out) { out = fixQ(out, settings.myLang || ""); setLineText(rt, out); rt.style.display = "block"; rt.dir = isRTL(out) ? "rtl" : "ltr"; }
+    if (rt && out) { const shown = fixQ(out, settings.myLang || ""); rt.style.display = "block"; rt.dir = isRTL(shown) ? "rtl" : "ltr"; waiting = liveFitLine(rt, "__live", shown) || waiting; }
+    // The big line is anchored at its start; the small one too when it reads the same way (overlay.css, .sv-anchored).
+    if (ro && rt) {
+      const oOn = ro.style.display !== "none", tOn = rt.style.display !== "none";
+      const big = tOn && (settings.bigLine === "tr" || !oOn) ? rt : oOn ? ro : rt;
+      ro.classList.toggle("sv-anchored", oOn && (ro === big || ro.dir === big.dir));
+      rt.classList.toggle("sv-anchored", tOn && (rt === big || rt.dir === big.dir));
+    }
+    // Nothing new arrives for a moment and words are still waiting: turn the row so they are not lost.
+    clearTimeout(liveFitT);
+    if (waiting) liveFitT = setTimeout(() => { if (liveMode) liveShow(orig, out); }, 1200);
     // A quiet room keeps the last line ~8s, then the overlay clears until the
     // next spoken line — live has no cue end times to honor.
     clearTimeout(liveIdleT);
@@ -4014,13 +4057,15 @@
     if (!liveMode) return;
     liveMode = false;
     liveVoiceOnly = true;
-    clearTimeout(liveIdleT);
+    clearTimeout(liveIdleT); clearTimeout(liveFitT);
+    { const o = document.getElementById("copilot-subs"); if (o) o.classList.remove("copilot-live"); }
     setStatus("Perfect-sync subtitles are back — Live keeps speaking the translation.");
   }
   function liveEnd() {
     if (!liveMode) return;
     liveMode = false;
-    clearTimeout(liveIdleT);
+    clearTimeout(liveIdleT); clearTimeout(liveFitT);
+    { const o = document.getElementById("copilot-subs"); if (o) o.classList.remove("copilot-live"); }
     currentRunKey = null;
     schedule(); // normal engine takes the overlay back
   }

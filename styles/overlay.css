@@ -87,6 +87,19 @@
   color: var(--cs-hl, #FFB35C);
 }
 
+/* Live Translate: each line is ONE row (content/common.js, liveFitLine), so nothing wraps and nothing
+   jumps. The big line, the one being read, starts at the edge of a centred column and grows in its
+   reading direction: a new word never moves the words before it. The small line does the same when it
+   reads the same way; when it reads the other way (German over Persian) it stays centred, because two
+   lines starting at opposite edges looked scattered. A dragged line keeps its own centre. */
+#copilot-subs.copilot-live .copilot-subs__line { white-space: nowrap; max-width: min(86%, 30em); }
+#copilot-subs.copilot-live:not(.copilot-pos-custom):not(.copilot-style-banner) .copilot-subs__line.sv-anchored[dir="ltr"] {
+  margin-left: calc(50% - min(43%, 15em)); margin-right: auto; text-align: start;
+}
+#copilot-subs.copilot-live:not(.copilot-pos-custom):not(.copilot-style-banner) .copilot-subs__line.sv-anchored[dir="rtl"] {
+  margin-right: calc(50% - min(43%, 15em)); margin-left: auto; text-align: start;
+}
+
 /* Banner (Snapchat): the line stretches edge-to-edge instead of hugging the
    text — the flex stack shrink-wraps items, so a max-width alone can't span. */
 #copilot-subs.copilot-style-banner .copilot-subs__line {
