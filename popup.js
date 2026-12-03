@@ -268,9 +268,10 @@ function updateFoldSummaries() {
                    el("keepTerms").value.trim() ? "glossary" : ""].filter(Boolean).join(" · ") || "defaults");
   txt("lookVal", [sizePct(+el("sizeRange").value),
                   el("showOriginal").checked ? "dual" : "translation only",
-                  el("karaokeHl").checked ? "karaoke" : "",
-                  el("hideNative").checked ? "no doubles" : ""].filter(Boolean).join(" · "));
-  txt("timeVal", fmtSync(parseFloat(el("syncInput").value) || 0));
+                  el("karaokeHl").checked ? "karaoke" : ""].filter(Boolean).join(" · "));
+  const posTxt = { bottom: "bottom", top: "top", auto: "smart", custom: "dragged" }[el("position").value] || "";
+  const off = parseFloat(el("syncInput").value) || 0;
+  txt("timeVal", [posTxt, off ? fmtSync(off) : ""].filter(Boolean).join(" · "));
 }
 
 let keyVerifyFailed = false;
@@ -550,6 +551,7 @@ el("ttsProvider").addEventListener("change", () => {
 function currentMode() { return !state.enabled ? "off" : (state.translateOn === false ? "original" : "translate"); }
 function renderMode() {
   const mode = currentMode();
+  renderStylePreview(); // the mode and the language decide which lines the preview shows
   [...el("subMode").children].forEach((b) => b.classList.toggle("on", b.dataset.mode === mode));
   el("translateOnly").hidden = mode === "off"; // Original still translates for the board, so its language stays pickable
   // Name the language and who pays, so "Original" can't be mistaken for "translated" (operator 2026-11-13).
@@ -574,7 +576,7 @@ function setMode(mode) {
   renderMode();
 }
 [...el("subMode").children].forEach((b) => b.addEventListener("click", () => setMode(b.dataset.mode)));
-el("showOriginal").addEventListener("change", () => { saveSetting({ showOriginal: el("showOriginal").checked }); renderBigLine(); });
+el("showOriginal").addEventListener("change", () => { saveSetting({ showOriginal: el("showOriginal").checked }); renderBigLine(); renderStylePreview(); });
 // Bigger line: with both lines on, which one is the main (big) line.
 function renderBigLine(lang) {
   const row = el("bigLineRow"); if (!row) return;
@@ -584,10 +586,10 @@ function renderBigLine(lang) {
   [...row.querySelectorAll(".segopt")].forEach((b) => b.classList.toggle("on", b.dataset.big === (state.bigLine === "tr" ? "tr" : "orig")));
 }
 document.querySelectorAll("#bigLineRow .segopt").forEach((b) => b.addEventListener("click", () => {
-  state.bigLine = b.dataset.big; persist({ bigLine: state.bigLine }); renderBigLine();
+  state.bigLine = b.dataset.big; persist({ bigLine: state.bigLine }); renderBigLine(); renderStylePreview();
 }));
 el("hideNative").addEventListener("change", () => persist({ hideNative: el("hideNative").checked }));
-el("karaokeHl").addEventListener("change", () => persist({ karaokeHl: el("karaokeHl").checked }));
+el("karaokeHl").addEventListener("change", () => { state.karaokeHl = el("karaokeHl").checked; persist({ karaokeHl: state.karaokeHl }); renderStylePreview(); });
 el("storyBoard").addEventListener("change", () => { state.storyBoard = el("storyBoard").checked; persist({ storyBoard: state.storyBoard }); renderMode(); });
 el("communityTips").addEventListener("change", () => { const on = el("communityTips").checked; persist({ communityTips: on }); if (on) chrome.storage.local.get("communityToken").then((r) => { if (!r.communityToken) send({ type: "COMMUNITY_CHECK" }); }); }); // yes → the one-time human check, unless already passed
 // Sync applies to a running session at once: the capture page hears LIVE_SYNC directly.
@@ -619,6 +621,7 @@ let sizeT;
 el("sizeRange").addEventListener("input", () => {
   const v = +el("sizeRange").value;
   el("sizeVal").textContent = sizePct(v);
+  renderStylePreview();
   clearTimeout(sizeT);
   sizeT = setTimeout(() => saveSetting({ size: v / 1000 }), 120); // live via the storage watcher
 });
@@ -790,6 +793,54 @@ function paintStyled(elm, r) {
   elm.style.boxSizing = r.banner ? "border-box" : "";
   elm.style.textAlign = r.banner ? "center" : "";
 }
+// The preview is the video in small: the spoken line and the reader's own line, in their
+// language and its font, the big one big, one word in the highlight colour. It was one
+// English sentence ("Subtitles look like this"), which showed neither the second line nor
+// a Persian font nor which line is the big one (operator, 2026-12-04: "not helpful").
+// The same ten sentences as the setup guide (welcome.js DEMO).
+const PREV_LINES = {
+  en: "I'll explain everything tomorrow.", de: "Ich erkläre dir morgen alles.", es: "Mañana te lo explico todo.",
+  fr: "Je t'expliquerai tout demain.", ru: "Завтра я всё объясню.", uk: "Завтра я все поясню.",
+  tr: "Yarın sana her şeyi anlatacağım.", ar: "سأشرح لك كل شيء غدًا.", fa: "فردا همه‌چیز را برایت توضیح می‌دهم.",
+  hi: "मैं कल तुम्हें सब कुछ समझा दूँगा।",
+};
+function renderStylePreview() {
+  const o = el("stylePrevText"), t = el("stylePrevTr");
+  if (!o || !t) return;
+  try {
+    const r = resolveStyle(state), c = state.styleCustom || {};
+    const my = String((state.targets && state.targets[0]) || "en").split("-")[0];
+    const mode = currentMode(), mine = PREV_LINES[my] || "";
+    const showTr = mode !== "original" && !!mine;
+    const showOrig = mode === "original" || state.showOriginal !== false || !showTr;
+    const base = Math.max(11, Math.min(21, 15 * (+el("sizeRange").value || 30) / 30));
+    const trBig = state.bigLine === "tr" || !showOrig;
+    const dress = (elm, big) => {
+      paintStyled(elm, r);
+      elm.style.fontSize = (big ? base : base * 0.78).toFixed(1) + "px";
+      elm.style.opacity = big ? "1" : "0.9";
+      if (!big) elm.style.fontWeight = String(Math.max(400, (parseInt(r.vars["--cs-weight"], 10) || 600) - 100));
+    };
+    o.hidden = !showOrig; t.hidden = !showTr;
+    if (showOrig) {
+      const words = PREV_LINES[my === "en" ? "de" : "en"].split(" "); // the video speaks another language than the reader's
+      o.textContent = "";
+      const h = HL_STYLES[state.karaokeStyle || "classic"];
+      words.forEach((w, i) => {
+        const sp = document.createElement("span");
+        sp.textContent = w + (i < words.length - 1 ? " " : "");
+        if (i === 1 && h && state.karaokeHl !== false) sp.style.cssText = r.lightBg && h.cssLight ? h.cssLight : h.css; // the word being spoken
+        o.appendChild(sp);
+      });
+      dress(o, !showTr || !trBig);
+    }
+    if (showTr) {
+      t.textContent = mine;
+      dress(t, trBig);
+      if (RTL_LANGS.includes(my)) { const f = (window.SV_RTL_FONTS || {})[c.rtlFont] || (window.SV_RTL_FONTS || {}).vazirmatn; if (f) t.style.fontFamily = f.css; }
+    }
+  } catch (e) { o.hidden = false; o.textContent = "Subtitles look like this"; t.hidden = true; }
+}
 function buildPresetRow() {
   const row = el("presetRow");
   row.innerHTML = "";
@@ -885,7 +936,7 @@ function updateStyleUI() {
   // Say plainly that Customize changes sit ON TOP of the chosen look.
   const nTweaks = Object.keys(c).length, lookName = (PRESETS[state.stylePreset] || PRESETS.classic).label;
   el("customHint").textContent = nTweaks ? lookName + " + your " + nTweaks + " change" + (nTweaks > 1 ? "s" : "") : "change " + lookName + "'s font, color, box, outline";
-  paintStyled(el("stylePrevText"), r);
+  renderStylePreview();
   el("styleFont").value = c.font && FONT_STACKS[c.font] ? c.font : "";
   // A right-to-left translation gets its own font row: the Latin fonts above have no Persian letters.
   const rtlTg = (state.targets || []).find((t) => RTL_LANGS.includes(String(t).split("-")[0]));

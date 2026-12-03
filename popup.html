@@ -420,8 +420,8 @@
        page origin); the content script injects it with absolute URLs instead. */
     @font-face { font-family: "Baloo 2"; font-weight: 800; font-display: swap;
       src: url("fonts/Baloo2-ExtraBold-latin.woff2") format("woff2"); }
-    .prevwrap { height: 48px; border-radius: var(--radius); border: 1px solid var(--border); overflow: hidden;
-      display: flex; align-items: center; justify-content: center; margin-bottom: 8px;
+    .prevwrap { min-height: 84px; padding: 12px 8px; box-sizing: border-box; border-radius: var(--radius); border: 1px solid var(--border); overflow: hidden;
+      display: flex; flex-direction: column; gap: 5px; align-items: center; justify-content: center; margin-bottom: 8px;
       background: linear-gradient(135deg, #232c3d 0%, #0e1420 55%, #1b2436 100%); }
     .prevtext { font-size: 14px; white-space: nowrap; }
     .presets button { position: relative; }
@@ -793,7 +793,7 @@
   <section>
     <details class="customize" id="lookFold">
       <summary>Appearance <span class="hint" id="lookVal"></span></summary>
-      <div class="prevwrap" id="stylePrev"><span class="prevtext" id="stylePrevText">Subtitles look like this</span></div>
+      <div class="prevwrap" id="stylePrev"><span class="prevtext" id="stylePrevText"></span><span class="prevtext" id="stylePrevTr" dir="auto"></span></div>
       <div class="presets" id="presetRow"></div>
       <div class="row" style="margin-top:10px; margin-bottom:2px;">
         <span style="color:var(--muted);">Highlight</span>
@@ -835,21 +835,6 @@
         </div>
         <div class="row"><button class="resetstyle" id="styleReset">↺ Back to the look as designed</button></div>
       </details>
-      <div class="row" style="margin-top:10px;">
-        <span style="min-width:58px; color:var(--muted);">Position</span>
-        <select id="position" style="flex:1;">
-          <option value="bottom">Bottom</option>
-          <option value="top">Top</option>
-          <option value="auto">Smart: moves out of the way by itself</option>
-          <option value="custom">Where I dragged them</option>
-        </select>
-        <span class="info" title="You can also drag each subtitle line on the video — original and translation can sit apart">i</span>
-      </div>
-      <div class="row">
-        <label class="switch"><input type="checkbox" id="hideNative" /><span class="slider"></span></label>
-        <label for="hideNative">Hide the site's own captions</label>
-        <span class="info" title="Prevents doubled subtitles when the site shows its own">i</span>
-      </div>
       <div class="row">
         <label class="switch"><input type="checkbox" id="showOriginal" /><span class="slider"></span></label>
         <label for="showOriginal">Also show the original line</label>
@@ -891,7 +876,22 @@
   <!-- Timing -->
   <section>
     <details class="customize" id="timeFold">
-      <summary>Subtitle timing <span class="hint" id="timeVal"></span></summary>
+      <summary>Position &amp; timing <span class="hint" id="timeVal"></span></summary>
+      <div class="row" style="margin-top:8px;">
+        <span style="min-width:58px; color:var(--muted);">Position</span>
+        <select id="position" style="flex:1;">
+          <option value="bottom">Bottom</option>
+          <option value="top">Top</option>
+          <option value="auto">Smart: moves out of the way by itself</option>
+          <option value="custom">Where I dragged them</option>
+        </select>
+        <span class="info" title="You can also drag each subtitle line on the video — original and translation can sit apart">i</span>
+      </div>
+      <div class="row">
+        <label class="switch"><input type="checkbox" id="hideNative" /><span class="slider"></span></label>
+        <label for="hideNative">Hide the site's own captions</label>
+        <span class="info" title="Prevents doubled subtitles when the site shows its own">i</span>
+      </div>
       <div class="syncdock">
         <div class="synclbls"><span>Earlier</span><span>Later</span></div>
         <div class="syncrow">
