@@ -49,7 +49,10 @@
     .pin { background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-sm); padding: 12px 14px; margin: 16px 0 4px; }
     .pin b { display: block; margin-bottom: 2px; }
     .back { background: none; border: 0; padding: 0; cursor: pointer; margin-left: auto; }
-    h2 { font: 700 13px/1.4 var(--ui); color: var(--ink-2); margin: 20px 0 0; }
+    h2 { font: 700 14.5px/1.4 var(--ui); color: var(--ink); margin: 22px 0 0; }
+    .other { margin-top: 8px; }
+    .other summary { cursor: pointer; color: var(--coral-600); font-weight: 600; font-size: 13px; }
+    .nokey { color: var(--ink-2); font-size: 13px; margin: 12px 0 0; }
   </style>
 </head>
 <body>
@@ -68,24 +71,29 @@
     </section>
 
     <section id="step2" hidden>
-      <h1>Add a key to translate</h1>
-      <p class="sub">SubVibe has no account and no server: translation runs on your own key and you pay the provider directly, cents per video. One key is enough to start. Without any key you still get styled captions in the video's own language.</p>
+      <h1>Turn translation on with a key</h1>
+      <p class="sub">SubVibe has no account and no subscription. It uses a key: a password you make once at OpenAI, Anthropic or Google and paste here. You pay them directly, cents per video. One key is enough to start.</p>
+      <h2>To read: translated subtitles</h2>
       <div class="keycard" data-provider="openai">
-        <div class="top"><b>OpenAI</b><span class="does">Translated subtitles.</span><a href="https://platform.openai.com/api-keys" target="_blank" rel="noopener">Get a key →</a></div>
+        <div class="top"><b>OpenAI</b><span class="does">Each line of the video, in your language.</span><a href="https://platform.openai.com/api-keys" target="_blank" rel="noopener">Get a key →</a></div>
         <div class="line"><input type="password" class="field" placeholder="sk-…" autocomplete="off" spellcheck="false" aria-label="OpenAI key" /><button class="btn-secondary">Check</button></div>
         <div class="keymsg" aria-live="polite"></div>
       </div>
+      <details class="other" id="otherEngine"><summary>I have an Anthropic (Claude) key instead</summary>
       <div class="keycard" data-provider="claude">
-        <div class="top"><b>Anthropic</b><span class="does">Translated subtitles, by Claude.</span><a href="https://console.anthropic.com/settings/keys" target="_blank" rel="noopener">Get a key →</a></div>
+        <div class="top"><b>Anthropic</b><span class="does">The same subtitles, translated by Claude.</span><a href="https://console.anthropic.com/settings/keys" target="_blank" rel="noopener">Get a key →</a></div>
         <div class="line"><input type="password" class="field" placeholder="sk-ant-…" autocomplete="off" spellcheck="false" aria-label="Anthropic key" /><button class="btn-secondary">Check</button></div>
         <div class="keymsg" aria-live="polite"></div>
       </div>
+      </details>
+      <h2>To listen: Live voice</h2>
       <div class="keycard" data-provider="gemini">
-        <div class="top"><b>Google Gemini</b><span class="does">Live voice: hear any video spoken in your language.</span><a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Get a key →</a></div>
+        <div class="top"><b>Google Gemini</b><span class="does">Any video spoken in your language, with or without captions.</span><a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Get a key →</a></div>
         <div class="line"><input type="password" class="field" placeholder="AIza…" autocomplete="off" spellcheck="false" aria-label="Google Gemini key" /><button class="btn-secondary">Check</button></div>
         <div class="keymsg" aria-live="polite"></div>
       </div>
-      <div class="row"><button class="btn-primary" id="next2">Continue →</button><button class="btn-secondary" id="skip2">No key yet</button><button class="back" data-back="1">← Language</button></div>
+      <div class="row"><button class="btn-primary" id="next2">Continue →</button><button class="back" data-back="1">← Language</button></div>
+      <p class="nokey" id="noKeyNote">No key yet? Continue anyway: captions still show, styled, in the video's own language, and a key can be added later from the SubVibe icon.</p>
     </section>
 
     <section id="step3" hidden>
