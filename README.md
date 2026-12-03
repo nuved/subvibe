@@ -39,7 +39,9 @@ locally** so re-watching costs nothing. Or **hear it translated aloud, live**, i
 **From the Chrome Web Store:**
 👉 **[Install SubVibe](https://chromewebstore.google.com/detail/lmlnalcdaojhipggkcgdpibobbolbfne)** — then click the icon, add your API key, and pick your language.
 
-**From source:**
+The store version is the simple one: subtitles, styles, Live voice, Film mode and the Library.
+
+**From source (everything, see [Two editions](#two-editions)):**
 1. `chrome://extensions` → enable **Developer mode**.
 2. **Load unpacked** → select this folder.
 3. Click the icon → paste your API key (OpenAI, Anthropic, or Google), pick your language(s).
@@ -73,15 +75,36 @@ or audio text is sent there, to translate it. Nothing else leaves your device.
 SubVibe has **no build step** — it's vanilla JS/HTML/CSS, nothing minified or bundled. **The
 files in this repo are exactly what ships and runs.**
 
-**Reproduce the published package** from source:
+**Reproduce the published packages** from source:
 ```bash
-./build.sh        # → subvibe-v<version>.zip, the exact zip uploaded to the Web Store
+./build.sh --store   # → subvibe-store-v<version>.zip, the zip uploaded to the Chrome Web Store
+./build.sh           # → subvibe-v<version>.zip, the full edition attached to the GitHub release
 ```
 
 **Verify the published extension matches this source:**
 1. Chrome installs extensions *unpacked* at `…/Chrome/Default/Extensions/<id>/<version>/`.
 2. `diff -r` that folder against this repo at the matching release tag (e.g. `v1330.2.0`).
-3. A clean diff means identical code — and because nothing is minified, the diff is human-readable.
+3. For a store install two files differ, and `build.sh` shows both changes in full: `manifest.json`
+   (fewer permissions and sites) and one word in `shared/edition.js` (`"full"` → `"store"`).
+   Everything else is identical, and because nothing is minified, the diff is human-readable.
+
+## Two editions
+One codebase, two packages.
+
+| | Chrome Web Store | GitHub (zip or this folder) |
+|---|---|---|
+| Subtitles, styles, Live voice, Film mode, Library | yes | yes |
+| Sites | YouTube, Netflix, Prime Video, ZDF, DW, Udemy | those, plus X and LinkedIn Learning |
+| Story board, tips, cast photos, shared tips | no | yes |
+| Learn tab, word cards, level underlines | no | yes |
+| Shot, Clip, Video to Skill, Simplify | no | yes |
+| Claude Code bridge | no | yes |
+
+The store edition asks for exactly the permissions and sites version 1330.2 had, so updating it
+never asks anyone to accept something new. The extras need more (starting a program on your
+computer for Claude Code, screenshots, more sites), are newer, and are less tested: to use them,
+download the zip from the [latest release](https://github.com/nuved/subvibe/releases/latest) and
+load it as above. `shared/edition.js` lists what each edition leaves out.
 
 > Note: the `.crx` Google *serves* is re-signed/re-packaged, so it isn't byte-identical to the
 > upload — but the file **contents** are, which is exactly what the `diff` confirms.
@@ -106,16 +129,16 @@ The word-frequency lists in `data/freq/` (used to rank words worth learning and 
 
 Made by [Nimanou](https://nimanou.com).
 
-## Claude Code on this Mac (optional)
+## Claude Code (optional, GitHub edition)
 
-Translations, tips and Study cards can run on your own Claude subscription through the Claude Code CLI instead of an API key. A browser cannot install a local program from inside an extension, so this needs one small step on your machine, once:
+Translations, tips and Study cards can run on your own Claude subscription through Claude Code instead of an API key. A browser can't install a program by itself, so this takes one line in Terminal, once (macOS and Linux):
 
-```bash
-bash bridge/install.sh <extension-id>      # the id is shown in the popup under Keys → Claude Code on this Mac
-```
+1. Install [Claude Code](https://claude.com/claude-code), run `claude` once and log in.
+2. In the popup: **Keys → Claude Code → Copy**, paste the line into Terminal, press Enter.
+3. **Test**, then choose *Claude Code* as the translation engine.
 
-It copies a tiny native-messaging host to `~/.subvibe/` and registers it for Brave, Chrome, Chromium and Edge. Then in the popup: Keys → Claude Code on this Mac → Test, and choose *Claude Code on this Mac* as the translation engine. Every call is logged to `~/.subvibe/bridge.log`. Everyone else keeps using an API key and never needs this. Details: [bridge/README.md](bridge/README.md).
+The line installs a tiny Perl bridge in `~/.subvibe/` (no Node needed) and registers it for the browsers it finds. Every call is logged to `~/.subvibe/bridge.log`. Everyone else keeps using an API key and never needs this. Details and uninstall: [bridge/README.md](bridge/README.md).
 
-## Story board (YouTube)
+## Story board (YouTube, GitHub edition)
 
 Beside the video, above the suggestions: every chunk of the subtitles with its translation, following the playhead. Press ﹖ (or Explain on the playing chunk) for the tips — the passage put simply in its own language, grammar, and the key words with level, part of speech and forms, coloured by word class. Click a sentence number to hear that sentence, Repeat ↻ to loop a chunk, 1× to listen slower, and ＋ to save a word to your Leitner boxes. "Subtitles on video: off" moves reading to the board, where the spoken words light up. Explanations are cached per video and per tips language.

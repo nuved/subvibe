@@ -1,5 +1,5 @@
-// shared/cli.js — pure helpers for the "Claude Code on this Mac" provider:
-// the bridge (bridge/subvibe-claude-host.mjs) returns the CLI's
+// shared/cli.js — pure helpers for the "Claude Code" provider:
+// the bridge (bridge/subvibe-claude-host.pl) returns the CLI's
 // `--output-format json` envelope verbatim; these turn it into the same
 // {content, usage} shape the API paths produce, and name failures in plain
 // words. No chrome.*, no DOM — tools/tests/cli.test.mjs loads it in node.
@@ -21,7 +21,7 @@
     if (!env || typeof env !== "object") throw new Error("Claude Code bridge: no result envelope");
     const text = typeof env.result === "string" ? env.result : "";
     if (env.is_error) {
-      if (/not logged in|\/login/i.test(text)) throw new Error("Claude Code is not logged in on this Mac — run `claude` in a terminal and /login, then try again.");
+      if (/not logged in|\/login/i.test(text)) throw new Error("Claude Code is not logged in on this computer — run `claude` in Terminal and log in, then try again.");
       throw new Error("Claude Code: " + (text || env.subtype || "error").slice(0, 200));
     }
     let parsed = env.structured_output && typeof env.structured_output === "object" ? env.structured_output : null;
@@ -40,10 +40,23 @@
   function connectError(message) {
     const m = String(message || "");
     if (/forbidden/i.test(m)) return "Claude Code bridge is installed for a different extension id — rerun the install command with this id.";
-    if (/not found/i.test(m)) return "Claude Code bridge isn't installed on this Mac — open the SubVibe popup → Keys → Claude Code and run the install command once.";
+    if (/not found/i.test(m)) return "Claude Code isn't connected yet — in SubVibe, Keys → Claude Code: copy the line, run it in Terminal, then Test.";
     if (/exited|disconnected|Native host has exited/i.test(m)) return "Claude Code bridge stopped unexpectedly — is `claude` still on PATH? Rerun the install command.";
     return "Claude Code bridge: " + (m || "not reachable");
   }
 
-  g.SV_CLI = { HOST, MODELS, cliModel, parseEnvelope, connectError };
+  // The line the popup's Copy gives. A folder install (unpacked) runs the script it has;
+  // any other install fetches it from the tag of its own version, so a later push can't
+  // change what an older SubVibe installs.
+  // Firefox ids look like an e-mail (subvibe@nimanou.com); the installer is told to write
+  // Firefox's manifest then, and passes no id (Firefox's manifest names the add-on itself).
+  function installCommand(id, version, unpacked) {
+    const ff = /@/.test(String(id || ""));
+    const tail = ff ? "--firefox" : id;
+    if (unpacked) return "bash bridge/install.sh " + tail;
+    const tag = "v" + String(version || "").replace(/^v/, "");
+    return "curl -fsSL https://raw.githubusercontent.com/nuved/subvibe/" + tag + "/bridge/install.sh | bash -s -- --ref " + tag + " " + tail;
+  }
+
+  g.SV_CLI = { HOST, MODELS, cliModel, parseEnvelope, connectError, installCommand };
 })(globalThis);

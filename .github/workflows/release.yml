@@ -22,7 +22,8 @@ jobs:
 
       - name: Build the packages (no build step — just zips the source)
         run: |
-          bash build.sh
+          bash build.sh             # the full edition (GitHub)
+          bash build.sh --store     # the Chrome Web Store edition: the zip that is uploaded there
           bash build.sh --firefox   # same source; manifest transformed for Firefox (see build.sh)
 
       - name: Publish (or refresh) the GitHub Release with the package

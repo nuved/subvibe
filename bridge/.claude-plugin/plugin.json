@@ -1,0 +1,9 @@
+{
+  "name": "subvibe-bridge",
+  "version": "2.0.0",
+  "description": "Connects the SubVibe browser extension to Claude Code on this computer, so SubVibe translates on your Claude subscription instead of an API key.",
+  "author": { "name": "Nimanou", "url": "https://nimanou.com" },
+  "homepage": "https://github.com/nuved/subvibe/tree/main/bridge#readme",
+  "repository": "https://github.com/nuved/subvibe",
+  "license": "MIT"
+}

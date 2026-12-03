@@ -16,6 +16,9 @@
 
 (function () {
   "use strict";
+  // Which features this package offers (shared/edition.js, the first script of every entry in
+  // the manifest). The store package leaves the extras out; with no edition file it is all there.
+  const svHas = (f) => !globalThis.SV_EDITION || globalThis.SV_EDITION.has(f);
 
   const DEFAULTS = {
     enabled: true,
@@ -139,6 +142,7 @@
     const { clipOverrides, ...flat } = s;
     const ov = (clipOverrides && clipOverrides[clipBaseId()]) || {};
     const merged = { ...DEFAULTS, ...flat, ...ov };
+    if (!svHas("board")) merged.storyBoard = false; // the store package has no story board (shared/edition.js)
     // "Original" mode (translateOn === false): the video shows only the spoken line
     // (forced on, so there's something to style/karaoke/resync). With the story board
     // on, the lines are still translated and the translation sits under each sentence
@@ -545,9 +549,18 @@
     const s = el.querySelector(".copilot-subs__status");
     s.textContent = text || "";
     s.classList.toggle("show", !!text);
+    // A key problem (none yet, refused, out of credit, wrong model) gets a button that opens
+    // the popup's Keys section, and stays up longer: only the user can fix it.
+    const keyFix = !!(isError && text && globalThis.SV_KEYCHECK && SV_KEYCHECK.needsKeys(text));
+    if (keyFix) {
+      const b = document.createElement("button");
+      b.type = "button"; b.className = "copilot-subs__keys"; b.textContent = "Open Keys";
+      b.addEventListener("click", (ev) => { ev.stopPropagation(); ev.preventDefault(); if (ev.isTrusted) send({ type: "OPEN_KEYS" }).catch(() => {}); });
+      s.append(" ", b);
+    }
     if (text) {
       // Errors linger long enough to read; normal status fades quickly.
-      setTimeout(() => { if (s.textContent === text) s.classList.remove("show"); }, isError ? 12000 : 3000);
+      setTimeout(() => { if (s.firstChild && s.firstChild.nodeValue === text) s.classList.remove("show"); }, keyFix ? 30000 : isError ? 12000 : 3000);
     }
   }
 
@@ -1847,6 +1860,7 @@
       const row = w.closest(".copilot-subs__line");
       if (!row || row.dataset.csKey !== "__orig") return; // original words only
       if (Math.hypot(e.clientX - vocabDownX, e.clientY - vocabDownY) > 6) return; // that was a drag
+      if (!svHas("learn")) return; // the store package has no word cards
       openWordCard(w);
     }, true);
 
@@ -1883,12 +1897,12 @@
         if (orig && orig.__svW) markLearnWords(orig);
       }
     };
-    send({ type: "VOCAB_CLIP_WORDS", base, limit: 150 }).then(applyPool).catch(() => {});
+    if (svHas("learn")) send({ type: "VOCAB_CLIP_WORDS", base, limit: 150 }).then(applyPool).catch(() => {});
     // Nothing to rank from (Translate off, or the video is not in the deck's "Learning" language): ask once
     // more with the original lines the board holds — the board teaches the video it sits beside.
     let poolFromLines = false;
     const askPoolFromLines = (list) => {
-      if (vocabPool || poolFromLines || list.length < 3) return; poolFromLines = true;
+      if (!svHas("learn") || vocabPool || poolFromLines || list.length < 3) return; poolFromLines = true;
       const orig = []; for (const ch of list) for (const x of ch.sentences) orig.push({ o: x.s, ms: x.startMs != null ? x.startMs : ch.startMs });
       send({ type: "VOCAB_CLIP_WORDS", base, limit: 150, orig, anyLang: true }).then(applyPool).catch(() => {});
     };
@@ -1926,6 +1940,7 @@
     let hintBtn = overlay.querySelector(".copilot-subs__hint");
     if (!hintBtn) { hintBtn = document.createElement("button"); hintBtn.type = "button"; hintBtn.className = "copilot-subs__hint"; hintBtn.textContent = "?"; hintBtn.title = "Explain this line — translation, grammar, key words"; overlay.appendChild(hintBtn); }
     hintBtn.onclick = (e) => { e.stopPropagation(); openLineCard(els.__orig); };
+    if (!svHas("board")) { hintBtn.remove(); hintBtn = null; } // tips are not in the store package; the tick skips a missing button
     // The ﹖ behaves like the player's own controls: there while the mouse moves
     // over the video or it's paused, gone ~2.5 s into quiet playback (operator 2026-11-13).
     if (!window.__svHintActivity) {
@@ -2213,10 +2228,13 @@
     try { if (window.__svCommunityListener) chrome.storage.onChanged.removeListener(window.__svCommunityListener); } catch (e) {}
     window.__svCommunityListener = onCommunity;
     try { chrome.storage.onChanged.addListener(onCommunity); } catch (e) {}
-    let tipsAhead = "1"; // default: the playing chunk and the next — a call outlasts a chunk, so the next one must start early
-    try { chrome.storage.local.get("tipsAhead", (r) => { tipsAhead = String((r && r.tipsAhead) || "1"); }); } catch (e) {}
+    // Not chosen yet: on the Claude Code bridge (the user's subscription) the playing chunk and the next are
+    // explained ahead, since a call outlasts a chunk; on a metered API key nothing is explained until asked.
+    const tipsUnset = () => (settings.translationProvider === "claude-cli" ? "1" : "off");
+    let tipsAhead = tipsUnset();
+    try { chrome.storage.local.get("tipsAhead", (r) => { tipsAhead = String((r && r.tipsAhead) || tipsUnset()); }); } catch (e) {}
     // One listener per page: a restarted engine drops the old one first, or every restart leaves a dead closure listening.
-    const onTipsAhead = (ch, area) => { if (area === "local" && ch.tipsAhead) { tipsAhead = String(ch.tipsAhead.newValue || "1"); tips.stopped = false; tips.errors = 0; tips.pausedUntil = 0; board.sig = ""; } };
+    const onTipsAhead = (ch, area) => { if (area === "local" && ch.tipsAhead) { tipsAhead = String(ch.tipsAhead.newValue || tipsUnset()); tips.stopped = false; tips.errors = 0; tips.pausedUntil = 0; board.sig = ""; } };
     try { if (window.__svTipsAheadListener) chrome.storage.onChanged.removeListener(window.__svTipsAheadListener); } catch (e) {}
     window.__svTipsAheadListener = onTipsAhead;
     try { chrome.storage.onChanged.addListener(onTipsAhead); } catch (e) {}
@@ -2334,7 +2352,7 @@
     };
     // Pictures already found for this video come up at once (one read, no lookups) — a refresh must not show
     // letters while the wiki is asked again for names it already answered.
-    send({ type: "FACES", base, cachedOnly: true }).then((r) => { if (!r || !r.ok) return; let got = 0; for (const [n, u] of Object.entries(r.faces || {})) if (u && !board.faces.get(n)) { board.faces.set(n, u); got++; } if (got) { board.facesV++; board.sig = ""; board.stripSig = ""; } }).catch(() => {});
+    if (svHas("board")) send({ type: "FACES", base, cachedOnly: true }).then((r) => { if (!r || !r.ok) return; let got = 0; for (const [n, u] of Object.entries(r.faces || {})) if (u && !board.faces.get(n)) { board.faces.set(n, u); got++; } if (got) { board.facesV++; board.sig = ""; board.stripSig = ""; } }).catch(() => {});
     // Scene camera: one small frame of the video a second into each chunk, through the same screen
     // route as Frame-from-screen (protected video works). The subtitle overlay hides for the
     // capture's few frames so the picture is clean. Only while the strip is shown and the tab is visible.
@@ -2560,9 +2578,19 @@
       const snap = mk("button", "wt-sheet wt-snap", "Frame + " + (ctx.n === 1 ? "this chunk" : ctx.n + " chunks")); snap.type = "button";
       snap.title = "Capture this video frame as a Shot, with the chunk's sentences, translation, grammar and words under it";
       snap.addEventListener("click", async (ev) => {
-        ev.stopPropagation(); snap.disabled = true; for (const b of btns) b.disabled = true;
+        ev.stopPropagation(); if (!ev.isTrusted) return; // a page script can't take screenshots or spend explain calls
+        // Protected video needs a screenshot of the tab, which Chrome allows only after a yes
+        // (capture-permission.html) or ⌥⇧F. Once refused, this button asks for the yes; a press
+        // after it was given snaps as usual.
+        if (snap.dataset.need === "grant") {
+          const p = await send({ type: "CAPTURE_PERM", open: true }).catch(() => null);
+          if (p && p.opened) { snap.textContent = "Say yes in the tab that opened, then press here again"; return; }
+          delete snap.dataset.need;
+        }
+        snap.disabled = true; for (const b of btns) b.disabled = true;
         const r = await snapChunksNow(ctx.list, ctx.k0, ctx.n, ctx.anchor(), (t) => { snap.textContent = t; });
         snap.disabled = false; for (const b of btns) b.disabled = false;
+        if (r && r.error === "grant") { snap.dataset.need = "grant"; snap.textContent = "Allow screenshots of protected video ↗"; snap.title = "Netflix and Prime don't let the picture be copied, so SubVibe screenshots the tab. Chrome asks you once; or press ⌥⇧F on the video instead"; return; }
         snap.textContent = r && r.ok ? "Snapped ↗" : r && r.error === "drm" ? "Protected video — press ⌥⇧F, or right-click → Frame + this chunk (SubVibe)" : r && r.error === "explain" ? "Couldn't explain" : "Couldn't snap";
       });
       const sheet = mk("button", "wt-sheet", "All explained lines ↗"); sheet.type = "button";
@@ -3701,7 +3729,7 @@
         if (resp?.error) {
           // Transient OpenAI blips (5xx/520/429) self-recover on the next tick — show a
           // gentle, fading note rather than a scary sticky "Translation failed".
-          const transient = /temporarily unavailable|rate limited|\bOpenAI (?:429|5\d\d)\b/i.test(resp.error);
+          const transient = /temporarily unavailable|rate limited|keeps trying|\bOpenAI (?:429|5\d\d)\b/i.test(resp.error);
           setStatus(transient ? `${langLabel(tg)}: translator busy — retrying…` : `Translation failed (${langLabel(tg)}): ${resp.error}`, !transient);
           return;
         }
@@ -4165,6 +4193,18 @@
   chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     if (!msg) return;
     if (msg.type === "GET_CLIP") { sendResponse({ base: lastCacheBase || clipBaseId(), title: SV_TITLE.clean(document.title) }); return; } // popup → "this video" cache + per-clip settings
+    if (msg.type === "GET_LIVE_CONTEXT") {
+      // Live start → what this video is, for the interpreter's note (background liveNote):
+      // the title and up to 40 of its own caption lines, spread over the whole video.
+      const lines = [];
+      try {
+        const v = adapter?.getVideoEl?.() || document.querySelector("video");
+        const cues = (v && getAllCues(v)) || [], step = Math.max(1, Math.floor(cues.length / 40));
+        for (let i = 0; i < cues.length && lines.length < 40; i += step) { const t = String((cues[i] && (cues[i].text || cues[i].original)) || "").replace(/\s+/g, " ").trim(); if (t) lines.push(t.slice(0, 160)); }
+      } catch (e) { /* no caption track: the title alone goes */ }
+      sendResponse({ base: lastCacheBase || clipBaseId(), title: SV_TITLE.clean(document.title), lines });
+      return;
+    }
     if (msg.type === "SV_SEEK") {
       // Learn tab time chip → jump the video to where a word was said (shadowing).
       const v = adapter?.getVideoEl?.() || document.querySelector("video");
@@ -4212,7 +4252,7 @@
   // Full cue list / subtitle-file URL captured by subs-intercept.js (MAIN world).
   window.addEventListener("message", (e) => {
     const d = e.data;
-    if (!d || !d.__copilotSubs) return;
+    if (!d || !d.__copilotSubs || e.source !== window) return; // our MAIN-world sniffer, not an iframe (an ad) posting to top
     if (d.type === "SUBS_CUES") onInterceptedCues(d.cues);          // parsed full cue list (legacy path)
     else if (d.type === "SUBS_RESET") { dropInterceptedCues(); schedule(); } // live channel switched → drop the previous channel's cues + restart fresh
     else if (d.type === "SUBS_URL") { dbgSub.spotted = "…" + String(d.url).replace(/\?.*/, "").slice(-34); fetchSubsByUrl(d.url); } // discovered subtitle URL

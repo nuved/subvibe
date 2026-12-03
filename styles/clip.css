@@ -64,3 +64,5 @@ body { margin: 0; background: var(--page); color: var(--ink); font-family: var(-
 
 .cempty { display: grid; place-items: center; min-height: 60vh; color: var(--muted); font-size: 15px; }
 .ctoast { position: fixed; left: 50%; bottom: 26px; transform: translateX(-50%); background: rgba(20,16,12,.94); color: #fff; font: 600 13px/1.4 var(--ui); padding: 10px 15px; border-radius: 10px; box-shadow: 0 6px 22px rgba(0,0,0,.4); z-index: 20; max-width: 80vw; text-align: center; }
+.recent .rc { position: relative; line-height: 0; }
+.recent .rc input { position: absolute; top: 2px; left: 2px; margin: 0; width: 13px; height: 13px; accent-color: var(--coral); cursor: pointer; }

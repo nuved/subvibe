@@ -12,8 +12,12 @@ const LIVE_ALIAS = window.SV_LIVE_ALIAS || {};
 // Coerce a code to one Gemini's live model accepts, or null if it can't voice it.
 const normLiveCode = (code) => (LIVE_CODES.has(code) ? code : (LIVE_CODES.has(LIVE_ALIAS[code]) ? LIVE_ALIAS[code] : null));
 
-const DEFAULTS = { enabled: true, translateOn: true, targets: ["en"], showOriginal: true, bigLine: "orig", hideNative: true, karaokeHl: true, karaokeStyle: "classic", storyBoard: true, tipsAhead: "1", learnLang: "", apiKey: "", translationProvider: "openai", claudeModel: "claude-sonnet-5-5", anthropicKey: "", cliBridgeOk: false, cliBridgeInfo: "", keepNames: true, keepTerms: "", position: "auto", size: "md", stylePreset: "classic", styleCustom: {}, syncOffset: 0, dubEnabled: false, ttsProvider: "openai", geminiKey: "", tmdbKey: "", shotDelay: 0, dubVoice: "marin", dubGeminiVoice: "Kore", dubMultiVoice: false, dubDuckLevel: 0.12, dubPace: 1, liveModel: "gemini-3.5-live-translate-preview", liveSync: "auto", audioDeviceId: "", liveTarget: "", debugHud: false, uiTheme: "light" };
+const DEFAULTS = { liveBrief: true, enabled: true, translateOn: true, targets: ["en"], showOriginal: true, bigLine: "orig", hideNative: true, karaokeHl: true, karaokeStyle: "classic", storyBoard: true, tipsAhead: "", learnLang: "", apiKey: "", translationProvider: "openai", claudeModel: "claude-sonnet-5-5", anthropicKey: "", cliBridgeOk: false, cliBridgeInfo: "", keepNames: true, keepTerms: "", position: "auto", size: "md", stylePreset: "classic", styleCustom: {}, syncOffset: 0, dubEnabled: false, ttsProvider: "openai", geminiKey: "", tmdbKey: "", shotDelay: 0, dubVoice: "marin", dubGeminiVoice: "Kore", dubMultiVoice: false, dubDuckLevel: 0.12, dubPace: 1, liveModel: "gemini-4-live-translate", liveSync: "auto", audioDeviceId: "", liveTarget: "", debugHud: false, uiTheme: "light" };
 const el = (id) => document.getElementById(id);
+// The store package offers none of the extras (shared/edition.js): html.ed-store hides every
+// [data-extra] element, and the few places below that would switch one on ask ED first.
+const ED = globalThis.SV_EDITION || { store: false, has: () => true };
+if (ED.store) document.documentElement.classList.add("ed-store");
 // Promise wrapper for chrome.runtime.sendMessage — same shape as learn.js's
 // helper, used by the word-game wiring below (async/await reads cleaner than
 // the callback style the rest of this file uses for its older messages).
@@ -47,17 +51,8 @@ let clipBase = null;
 let clipOverrides = {};
 let clipLoadSeq = 0; // guards loadThisVideo()'s async audioRows() fills against a stale re-run (e.g. Clear cache)
 const CLIP_FIELDS = ["targets", "showOriginal", "position", "size", "syncOffset", "linePositions"];
-// Mirrors manifest.json content_scripts matches — update both together.
-const SUPPORTED_SITES = [
-  ["YouTube", /(^|\.)youtube\.com$/],
-  ["Netflix", /(^|\.)netflix\.com$/],
-  ["Prime Video", /(^|\.)(primevideo\.com|amazon\.de)$/],
-  ["ZDF", /(^|\.)zdf\.de$/],
-  ["DW", /(^|\.)dw\.com$/],
-  ["Udemy", /(^|\.)udemy\.com$/],
-  ["X", /(^|\.)(x\.com|twitter\.com)$/],
-  ["LinkedIn Learning", /(^|\.)linkedin\.com$/],
-];
+// The sites this package runs on (shared/sites.js): only the ones its own manifest lists.
+const SUPPORTED_SITES = SV_SITES.inPackage(chrome.runtime.getManifest());
 async function activeTabHost() {
   const tabs = await chrome.tabs.query({ active: true, currentWindow: true }).catch(() => []);
   // tab.url is exposed only where we hold host permissions — i.e. exactly on supported sites.
@@ -204,6 +199,7 @@ async function initFolds() {
 const TABS = ["translate", "style", "learn", "keys"]; // keys reachable via gear only
 function selectTab(name) {
   if (!TABS.includes(name)) name = "translate"; // heals stored "dub" (old default) or any unknown/absent value
+  if (name === "learn" && !ED.has("learn")) name = "translate";
   for (const b of el("tabBar").children) b.classList.toggle("on", b.dataset.tab === name);
   el("gearBtn").classList.toggle("on", name === "keys");
   for (const p of document.querySelectorAll(".pane")) p.hidden = p.dataset.pane !== name;
@@ -242,6 +238,8 @@ function updateSetupHero(s) {
 }
 const liveKeyInputs = () => ({ apiKey: el("apiKey").value, anthropicKey: el("anthropicKey").value, geminiKey: el("geminiKey").value });
 el("finishSetup").addEventListener("click", () => selectTab("keys"));
+// The welcome page opens by itself only once, on install; these links bring it back.
+for (const a of document.querySelectorAll(".openWelcome")) a.addEventListener("click", (e) => { e.preventDefault(); chrome.tabs.create({ url: chrome.runtime.getURL("welcome.html") }); });
 // Learn tab: every line explained with ? on this video, gathered as one Study sheet in the Shot editor.
 el("lnTipsSheet").addEventListener("click", () => {
   const st = el("lnTipsStatus");
@@ -281,26 +279,18 @@ el("apiKey").addEventListener("input", () => {
 });
 let termsT;
 el("keepTerms").addEventListener("input", () => { clearTimeout(termsT); termsT = setTimeout(() => persist({ keepTerms: el("keepTerms").value }), 400); });
-el("verify").addEventListener("click", async () => {
-  const key = el("apiKey").value.trim();
-  if (!key) return setKeyStatus("Paste your key first.", "warn");
-  setKeyStatus("Checking…", "");
-  const r = await chrome.runtime.sendMessage({ type: "VERIFY_KEY", apiKey: key }).catch(() => null);
-  keyVerifyFailed = !(r && r.ok);
-  if (r && r.ok) { setKeyStatus("Key works ✓ — you're all set.", "ok"); updateSetupHero(liveKeyInputs()); }
-  else setKeyStatus("Key rejected" + (r && r.status ? " (HTTP " + r.status + ")" : "") + " — check it and try again.", "err");
-  refreshKeyDot();
-});
 
-// ── Claude Code on this Mac (the native-messaging bridge, bridge/) ──────────
+// ── Claude Code (the native-messaging bridge, bridge/) ──────────
 let cliBridgeFailed = false;
 function setCliStatus(text, cls) { const s = el("cliBridgeStatus"); s.textContent = text; s.className = cls || ""; }
 function cliBridgeHint() {
   setKeyDot("cliBridgeDot", keyDotColor(el("cliBridge").value, cliBridgeFailed));
   if (el("cliBridge").value) setCliStatus("Connected · " + (state.cliBridgeInfo || "Claude Code") + " · translations run on your Claude subscription, no key needed.", "ok");
-  else if (!cliBridgeFailed) setCliStatus("Needs Claude Code installed and logged in on this Mac. Run the command once in a terminal from the SubVibe folder, then Test.", "");
+  else if (!cliBridgeFailed) setCliStatus("Optional. After the line has run, press Test. macOS and Linux; not on Windows yet.", "");
 }
-el("cliBridgeCmd").textContent = "bash bridge/install.sh " + chrome.runtime.id;
+el("cliBridgeCmd").textContent = SV_CLI.installCommand(chrome.runtime.id, chrome.runtime.getManifest().version, false);
+// A folder install has the installer on disk; its line only works from that folder, so step 2 says so.
+try { chrome.management.getSelf((me) => { if (me && me.installType === "development") { el("cliBridgeCmd").textContent = SV_CLI.installCommand(chrome.runtime.id, "", true); el("cliBridgeStep2").textContent = "Open Terminal in the SubVibe folder you loaded, paste this line, press Enter:"; } }); } catch (e) {}
 el("cliBridgeCopy").addEventListener("click", async () => {
   try { await navigator.clipboard.writeText(el("cliBridgeCmd").textContent); el("cliBridgeCopy").textContent = "Copied"; setTimeout(() => { el("cliBridgeCopy").textContent = "Copy"; }, 1500); } catch (e) { /* clipboard blocked */ }
 });
@@ -315,7 +305,9 @@ el("cliBridgeTest").addEventListener("click", () => {
     } else {
       cliBridgeFailed = false; el("cliBridge").value = "ok"; state.cliBridgeOk = true; state.cliBridgeInfo = r.claude || "";
       persist({ cliBridgeOk: true, cliBridgeInfo: state.cliBridgeInfo });
+      chrome.storage.local.set({ bridgeVer: { at: Date.now(), v: r.version || "" } });
       cliBridgeHint();
+      if (!bridgeOutdated(r.version || "") && el("updNote").dataset.kind === "bridge") el("updNote").hidden = true;
     }
     setKeyDot("cliBridgeDot", keyDotColor(el("cliBridge").value, cliBridgeFailed));
     updateProviderAvailability(); updateClaudeModelUI();
@@ -339,16 +331,6 @@ el("anthropicKey").addEventListener("input", () => {
   updateProviderAvailability();
   anthropicKeyT = setTimeout(() => persist({ anthropicKey: el("anthropicKey").value.trim() }), 400);
 });
-el("verifyAnthropic").addEventListener("click", async () => {
-  const key = el("anthropicKey").value.trim();
-  if (!key) return setAnthropicKeyStatus("Paste your key first.", "warn");
-  setAnthropicKeyStatus("Checking…", "");
-  const r = await chrome.runtime.sendMessage({ type: "VERIFY_ANTHROPIC", apiKey: key }).catch(() => null);
-  anthropicKeyVerifyFailed = !(r && r.ok);
-  if (r && r.ok) { setAnthropicKeyStatus("Key works ✓ — you're all set.", "ok"); updateSetupHero(liveKeyInputs()); }
-  else setAnthropicKeyStatus("Key rejected" + (r && r.status ? " (HTTP " + r.status + ")" : "") + " — check it and try again.", "err");
-  refreshAnthropicKeyDot();
-});
 
 // ── Gemini API key (TTS/dub provider) ────────────────────────────────────────
 function setGeminiKeyStatus(text, cls) { const s = el("geminiKeyStatus"); s.textContent = text; s.className = cls || ""; }
@@ -368,16 +350,68 @@ el("geminiKey").addEventListener("input", () => {
   updateProviderAvailability();
   geminiKeyT = setTimeout(() => persist({ geminiKey: el("geminiKey").value.trim() }), 400);
 });
-el("verifyGemini").addEventListener("click", async () => {
-  const key = el("geminiKey").value.trim();
-  if (!key) return setGeminiKeyStatus("Paste your key first.", "warn");
-  setGeminiKeyStatus("Checking…", "");
-  const r = await chrome.runtime.sendMessage({ type: "VERIFY_GEMINI", apiKey: key }).catch(() => null);
-  geminiKeyVerifyFailed = !(r && r.ok);
-  if (r && r.ok) { setGeminiKeyStatus("Key works ✓ — you're all set.", "ok"); updateSetupHero(liveKeyInputs()); }
-  else setGeminiKeyStatus("Key rejected" + (r && r.status ? " (HTTP " + r.status + ")" : "") + " — check it and try again.", "err");
-  refreshGeminiKeyDot();
-});
+
+// ── Key checks: one real call per provider (background verifyKey) ───────────
+// The answer is a plain sentence ("The key works, but the OpenAI account has no
+// credit left…"), kept in keyChecks so it — and the dot's colour — is still there
+// the next time the popup opens. A check older than a day re-runs by itself.
+const KEY_CHECK = {
+  openai: { input: "apiKey", btn: "verify", msg: "VERIFY_KEY", status: setKeyStatus, fail: (v) => { keyVerifyFailed = v; }, dot: () => refreshKeyDot() },
+  claude: { input: "anthropicKey", btn: "verifyAnthropic", msg: "VERIFY_ANTHROPIC", status: (t, c) => setAnthropicKeyStatus(t, c), fail: (v) => { anthropicKeyVerifyFailed = v; }, dot: () => refreshAnthropicKeyDot() },
+  gemini: { input: "geminiKey", btn: "verifyGemini", msg: "VERIFY_GEMINI", status: (t, c) => setGeminiKeyStatus(t, c), fail: (v) => { geminiKeyVerifyFailed = v; }, dot: () => refreshGeminiKeyDot() },
+};
+const CLAUDE_LABEL = { "claude-haiku-5-5": "Haiku 5.5", "claude-sonnet-5-5": "Sonnet 5.5", "claude-opus-5-5": "Opus 5.5", "claude-fable-5-2": "Fable 5.2" };
+function checkedWhen(ts) {
+  const d = new Date(ts), now = new Date();
+  const hm = d.toTimeString().slice(0, 5);
+  if (d.toDateString() === now.toDateString()) return "today " + hm;
+  if (new Date(now - 864e5).toDateString() === d.toDateString()) return "yesterday " + hm;
+  return d.toLocaleDateString() + " " + hm;
+}
+function showKeyCheck(provider, c) {
+  const k = KEY_CHECK[provider];
+  const key = el(k.input).value.trim();
+  if (!c || !key || c.tail !== key.slice(-4)) return false; // a check of an older key says nothing about this one
+  k.fail(!c.ok); k.dot();
+  const when = " · checked " + checkedWhen(c.ts);
+  if (c.ok) {
+    const what = provider === "claude" ? "Works with " + (CLAUDE_LABEL[c.model] || c.model) : provider === "openai" ? "Works" : "Works for Live and the dub voices";
+    k.status(what + " ✓" + when, "ok");
+  } else k.status((c.message || "This key didn't work.") + when, "err");
+  if (provider === "claude") markClaudeModels(c.models);
+  return true;
+}
+// Models the Anthropic key can't see get greyed out in the picker ("not on this key").
+function markClaudeModels(ids) {
+  for (const b of document.querySelectorAll("#claudeModelRow .segopt")) {
+    const off = Array.isArray(ids) && ids.length > 0 && !ids.includes(b.dataset.model);
+    b.classList.toggle("nokey", off);
+    b.title = off ? "Not on this key — the Anthropic account doesn't list " + (CLAUDE_LABEL[b.dataset.model] || b.dataset.model) : "";
+  }
+}
+async function runKeyCheck(provider, quiet) {
+  const k = KEY_CHECK[provider];
+  const key = el(k.input).value.trim();
+  if (!key) { if (!quiet) k.status("Paste your key first.", "warn"); return; }
+  if (!quiet) k.status("Checking…", "");
+  const r = await chrome.runtime.sendMessage({ type: k.msg, apiKey: key, model: provider === "claude" ? claudeModelNow() : undefined }).catch(() => null);
+  if (!r) { if (!quiet) k.status("SubVibe's background didn't answer. Reload the extension and try again.", "err"); return; }
+  if (r.kind === "offline") { if (!quiet) k.status(r.message, "warn"); return; }
+  const { keyChecks = {} } = await chrome.storage.local.get("keyChecks");
+  showKeyCheck(provider, keyChecks[provider]);
+  if (r.ok) updateSetupHero(liveKeyInputs());
+}
+for (const [provider, k] of Object.entries(KEY_CHECK)) el(k.btn).addEventListener("click", () => runKeyCheck(provider, false));
+async function hydrateKeyChecks() {
+  const { keyChecks = {} } = await chrome.storage.local.get("keyChecks");
+  for (const provider of Object.keys(KEY_CHECK)) {
+    const c = keyChecks[provider];
+    const shown = showKeyCheck(provider, c);
+    const stale = !shown || Date.now() - c.ts > 864e5;
+    if (el(KEY_CHECK[provider].input).value.trim() && stale) runKeyCheck(provider, true); // once a day, silently
+  }
+}
+
 
 // ── TMDb key (optional) — cast photos, character names, episode info ─────────
 // Optional on purpose: it is NOT in KEY_PROVIDERS, so an empty box never forces
@@ -396,8 +430,8 @@ el("verifyTmdb").addEventListener("click", async () => {
 
 // ── Translation + TTS engine selects: options disabled/labeled by key availability ──
 // Base labels are constants so rebuilding never accumulates " — add key" suffixes.
-const TRANSLATION_OPTIONS = [["openai", "OpenAI GPT-4o-mini"], ["claude", "Claude (API key)"], ["claude-cli", "Claude Code on this Mac"]];
-const TTS_OPTIONS = [["openai", "OpenAI gpt-4o-mini-tts"], ["gemini", "Gemini 2.5 Flash TTS (native Persian voices)"]];
+const TRANSLATION_OPTIONS = [["openai", "OpenAI GPT-4o-mini"], ["claude", "Claude (API key)"], ["claude-cli", "Claude Code (your subscription)"]].filter(([v]) => v !== "claude-cli" || ED.has("bridge"));
+const TTS_OPTIONS = [["openai", "OpenAI gpt-4o-mini-tts"], ["gemini", "Gemini Flash TTS (native Persian voices)"]];
 // Which stored key (input id) each engine option requires, and the two display
 // names used in the missing-key warning ("<engine> selected but no <provider> key…").
 // "claude-cli" has no key: the hidden #cliBridge input holds "ok" once the
@@ -453,7 +487,7 @@ function updateClaudeModelUI() {
   for (const b of row.querySelectorAll(".segopt")) b.classList.toggle("on", b.dataset.model === claudeModelNow());
 }
 for (const b of document.querySelectorAll("#claudeModelRow .segopt")) {
-  b.addEventListener("click", () => { state.claudeModel = b.dataset.model; persist({ claudeModel: state.claudeModel }); updateClaudeModelUI(); });
+  b.addEventListener("click", () => { state.claudeModel = b.dataset.model; persist({ claudeModel: state.claudeModel }); updateClaudeModelUI(); if (el("translationProvider").value === "claude" && el("anthropicKey").value.trim()) runKeyCheck("claude", false); });
 }
 
 // ── TTS engine select (dub voice provider) ───────────────────────────────────
@@ -486,7 +520,7 @@ function renderMode() {
   // Name the language and who pays, so "Original" can't be mistaken for "translated" (operator 2026-11-13).
   const lang = (langMeta((state.targets && state.targets[0]) || "en") || [])[1] || "your language";
   const prov = el("translationProvider").value;
-  const payer = prov === "claude-cli" ? "your Claude subscription (Claude Code on this Mac)" : prov === "claude" ? "your Claude API key" : "your OpenAI key";
+  const payer = prov === "claude-cli" ? "your Claude subscription (Claude Code)" : prov === "claude" ? "your Claude API key" : "your OpenAI key";
   el("modeTransSub").textContent = lang + " on the video";
   renderBigLine(lang);
   el("modeOrigSub").textContent = "no " + lang + " on the video";
@@ -521,6 +555,9 @@ el("karaokeHl").addEventListener("change", () => persist({ karaokeHl: el("karaok
 el("storyBoard").addEventListener("change", () => { state.storyBoard = el("storyBoard").checked; persist({ storyBoard: state.storyBoard }); renderMode(); });
 el("communityTips").addEventListener("change", () => { const on = el("communityTips").checked; persist({ communityTips: on }); if (on) chrome.storage.local.get("communityToken").then((r) => { if (!r.communityToken) send({ type: "COMMUNITY_CHECK" }); }); }); // yes → the one-time human check, unless already passed
 // Sync applies to a running session at once: the capture page hears LIVE_SYNC directly.
+el("liveBrief").addEventListener("change", () => persist({ liveBrief: el("liveBrief").checked }));
+// The note Live gave the interpreter for this session, word for word (background liveNote); "" hides it.
+function liveNoteShow(text) { el("liveNote").hidden = !text; el("liveNoteText").textContent = text || ""; }
 el("liveSync").addEventListener("change", () => { const sync = el("liveSync").value; state.liveSync = sync; persist({ liveSync: sync }); chrome.runtime.sendMessage({ type: "LIVE_SYNC", sync }).catch(() => {}); });
 el("tipsAhead").addEventListener("change", () => persist({ tipsAhead: el("tipsAhead").value }));
 el("position").addEventListener("change", () => { saveSetting({ position: el("position").value }); });
@@ -1042,7 +1079,9 @@ el("liveBtn").addEventListener("click", async () => {
       return;
     }
   }
-  chrome.runtime.sendMessage({ type: "LIVE_BEGIN", tabId, wantTab: !state.audioDeviceId, deviceId: state.audioDeviceId || "", origVol: typeof state.dubDuckLevel === "number" ? state.dubDuckLevel : 0.12, target, targetCode: liveTargetCode(), model: state.liveModel || "gemini-3.5-live-translate-preview", sync: state.liveSync || "auto" });
+  chrome.runtime.sendMessage({ type: "LIVE_BEGIN", tabId, wantTab: !state.audioDeviceId, deviceId: state.audioDeviceId || "", origVol: typeof state.dubDuckLevel === "number" ? state.dubDuckLevel : 0.12, target, targetCode: liveTargetCode(), model: state.liveModel || "gemini-4-live-translate", sync: state.liveSync || "auto" },
+    (r) => { void chrome.runtime.lastError; if (liveRunning) liveNoteShow(r && r.note); });
+  liveNoteShow("");
   // Total-silence watchdog: if NOTHING reports back within 10s, every layer's
   // own error path failed too — say so instead of sitting on "Connecting…".
   const sentAt = Date.now();
@@ -1051,6 +1090,7 @@ el("liveBtn").addEventListener("click", async () => {
   }, 10000);
 });
 chrome.runtime.onMessage.addListener((msg) => {
+  if (msg && msg.type === "LIVE_NOTE_DROPPED") { liveNoteShow(""); return; } // Google refused the setup with the note; the session runs without it
   if (msg && msg.type === "LIVE_STATE") {
     if (msg.running && !liveIsMine) return; // a live session bound to ANOTHER tab — don't reflect it here
     liveStateAt = Date.now();
@@ -1123,6 +1163,9 @@ for (const [id, mode] of [["shotVisible", "visible"], ["shotFull", "full"], ["sh
     });
   });
 }
+// Protected players record black through the video element; say so before the click, not after.
+const DRM_HOST = /(^|\.)(netflix\.com|primevideo\.com|amazon\.[a-z.]+)$/i;
+activeTabHost().then((h) => { const drm = DRM_HOST.test(h || ""); el("clipDrm").hidden = !drm; el("clipNote").hidden = drm; });
 // Clip: start recording the playing video on the active tab, then get out of
 // the way (the on-page pill / ⌥⇧C stops it). Re-triggering toggles start/stop.
 el("clipRecord").addEventListener("click", async () => {
@@ -2123,6 +2166,8 @@ async function load() {
   state = { ...DEFAULTS, linePositions: {}, ...g, ...ov };  // effective = defaults ← global ← clip
   delete state.clipOverrides;
   if (!(state.targets && state.targets.length)) state.targets = ["en"];
+  if (!ED.has("board")) state.storyBoard = false;
+  if (!ED.has("bridge") && state.translationProvider === "claude-cli") { state.translationProvider = "openai"; chrome.storage.local.set({ translationProvider: "openai" }); }
   renderMode();
   el("apiKey").value = state.apiKey || "";
   el("translationProvider").value = ["claude", "claude-cli"].includes(state.translationProvider) ? state.translationProvider : "openai";
@@ -2131,6 +2176,7 @@ async function load() {
   anthropicKeyHint();
   el("cliBridge").value = state.cliBridgeOk ? "ok" : "";
   cliBridgeHint();
+  checkBridgeVersion().catch(() => {}); // state.cliBridgeOk is known from here
   el("keepNames").checked = state.keepNames !== false;
   el("keepTerms").value = state.keepTerms || "";
   el("showOriginal").checked = state.showOriginal;
@@ -2139,17 +2185,10 @@ async function load() {
   el("karaokeHl").checked = state.karaokeHl !== false;
   el("storyBoard").checked = state.storyBoard !== false;
   el("communityTips").checked = state.communityTips === true; // unanswered counts as no
+  el("liveBrief").checked = state.liveBrief !== false;
   el("liveSync").value = ["auto", "off", "1", "2", "3", "4", "5"].includes(String(state.liveSync)) ? String(state.liveSync) : "auto";
-  // "Claude Code on this Mac" is for the developer's own build: hidden from store installs unless it is already in use.
-  try {
-    chrome.management.getSelf((me) => {
-      const dev = me && me.installType === "development", inUse = state.cliBridgeOk || state.translationProvider === "claude-cli";
-      if (dev || inUse) return;
-      const opt = document.querySelector('#translationProvider option[value="claude-cli"]'); if (opt) opt.remove();
-      const sec = el("cliBridgeSection"); if (sec) sec.hidden = true;
-    });
-  } catch (e) {}
-  el("tipsAhead").value = ["off", "1", "3", "all"].includes(state.tipsAhead) ? state.tipsAhead : "1";
+  // Claude Code is offered in every install (operator, 2026-11-15); see the note above #cliBridgeSection.
+  el("tipsAhead").value = ["off", "1", "3", "all"].includes(state.tipsAhead) ? state.tipsAhead : (state.translationProvider === "claude-cli" ? "1" : "off"); // not chosen yet: ahead on the bridge (the subscription pays), only when asked on a metered key; same rule as content/common.js
   showShotDelay(state.shotDelay);
   el("position").value = state.position || "bottom";
   el("syncInput").value = (-(state.syncOffset || 0)).toFixed(2);
@@ -2180,7 +2219,7 @@ async function load() {
     if (!r || !r.running) return;
     const t = await chrome.tabs.query({ active: true, currentWindow: true }).catch(() => []);
     liveMyTabId = t && t[0] ? t[0].id : null;
-    if (r.tabId != null && r.tabId === liveMyTabId) { liveIsMine = true; liveUI(true, "Live — running."); } // this tab IS the captured one
+    if (r.tabId != null && r.tabId === liveMyTabId) { liveIsMine = true; liveUI(true, "Live — running."); liveNoteShow(r.note); } // this tab IS the captured one
     else { liveElsewhere = true; liveUIElsewhere(); el("liveStatus").textContent = "Live is running on another tab — Stop it here, or open that tab."; }
   });
   // Refresh all key dots only AFTER every key input is hydrated — an earlier
@@ -2188,6 +2227,7 @@ async function load() {
   refreshKeyDot();
   refreshAnthropicKeyDot();
   refreshGeminiKeyDot();
+  hydrateKeyChecks();
   updateProviderAvailability();
   buildVoiceSelect();
   el("dubVoice").value = state.dubVoice || "marin";
@@ -2277,11 +2317,68 @@ async function load() {
   }
 })();
 
+// ── Update notices (shared/update.js) ─────────────────────────────────────────
+// 1. A GitHub-zip (unpacked) install hears about a newer release, checked at most once a day;
+//    store installs update themselves and never ask. 2. A Claude Code bridge older than this
+//    SubVibe asks for the install command again. One line under the header, × hides it for
+//    that version.
+function showUpdNote(kind, text, linkText, onLink, href) {
+  const n = el("updNote"); n.hidden = false; n.dataset.kind = kind;
+  el("updText").textContent = text;
+  const a = el("updLink"); a.textContent = linkText || ""; a.hidden = !linkText;
+  if (href) { a.href = href; a.onclick = null; } else { a.removeAttribute("href"); a.onclick = (e) => { e.preventDefault(); onLink && onLink(); }; }
+}
+el("updClose").addEventListener("click", () => {
+  const n = el("updNote"); n.hidden = true;
+  // one marker per kind: hiding the bridge notice must not bring a hidden release notice back
+  if (n.dataset.kind === "bridge") chrome.storage.local.set({ bridgeNoteHidden: chrome.runtime.getManifest().version });
+  else chrome.storage.local.set({ updHidden: n.dataset.kind + ":" + (n.dataset.ver || "") });
+});
+async function checkForUpdate() {
+  const U = globalThis.SV_UPDATE; if (!U) return;
+  const me = await new Promise((res) => { try { chrome.management.getSelf(res); } catch (e) { res(null); } });
+  if (!me || U.canSelfUpdate(me.installType)) return;
+  const cur = chrome.runtime.getManifest().version;
+  const { updCheck, updHidden } = await chrome.storage.local.get(["updCheck", "updHidden"]);
+  let found = updCheck && updCheck.found;
+  if (U.due(updCheck && updCheck.at, Date.now())) {
+    try {
+      const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), 6000);
+      const r = await fetch(U.RELEASES, { signal: ctl.signal, headers: { Accept: "application/vnd.github+json" } }); clearTimeout(t);
+      if (r.ok) { found = U.fromRelease(await r.json(), cur); chrome.storage.local.set({ updCheck: { at: Date.now(), found } }); }
+    } catch (e) { /* offline or rate-limited: try again next time the popup opens */ }
+  }
+  if (!found || !U.newer(found.version, cur) || updHidden === "release:" + found.version) return;
+  el("updNote").dataset.ver = found.version;
+  showUpdNote("release", "SubVibe " + found.version + " is out (you have " + cur + ").", "Download it on GitHub ↗", null, found.url);
+}
+async function checkBridgeVersion() {
+  const U = globalThis.SV_UPDATE; if (!U || !state || !state.cliBridgeOk) return;
+  const { bridgeVer } = await chrome.storage.local.get("bridgeVer");
+  let v = bridgeVer && bridgeVer.v;
+  if (U.due(bridgeVer && bridgeVer.at, Date.now())) {
+    const r = await new Promise((res) => chrome.runtime.sendMessage({ type: "CLI_PING" }, (x) => res(chrome.runtime.lastError ? null : x)));
+    if (!r || !r.ok) return; // not reachable right now: the Test button reports that
+    v = r.version || ""; chrome.storage.local.set({ bridgeVer: { at: Date.now(), v } });
+  }
+  bridgeOutdated(v);
+}
+var bridgeNoteHidden = ""; // the SubVibe version whose "bridge out of date" line was closed with ×
+chrome.storage.local.get("bridgeNoteHidden").then((s) => { bridgeNoteHidden = s.bridgeNoteHidden || ""; });
+function bridgeOutdated(v) {
+  const U = globalThis.SV_UPDATE; if (!U || !U.hostOutdated(v)) return false;
+  setCliStatus("This Claude Code bridge is older than this SubVibe. Run the install command above again, then Test.", "warn");
+  if (bridgeNoteHidden !== chrome.runtime.getManifest().version && (el("updNote").hidden || el("updNote").dataset.kind !== "release"))
+    showUpdNote("bridge", "The Claude Code bridge on this computer is out of date. Run its install command again.", "Show me", () => { selectTab("keys"); chrome.storage.local.set({ uiTab: "keys" }); el("cliBridgeSection").scrollIntoView({ block: "center" }); });
+  return true;
+}
+
 buildPresetRow();
 buildHlRow();
 load();
 initFolds();
 initTabs();
+checkForUpdate().catch(() => {});
 
 // Styled tooltips. Every title= in the popup shows in one .svtip bubble that
 // stays inside the 460px window (the OS tooltip got clipped at the left edge).

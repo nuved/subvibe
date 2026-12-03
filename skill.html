@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>SubVibe Skill</title>
+<link rel="stylesheet" href="styles/clip.css" />
+<link rel="stylesheet" href="styles/skill.css" />
+</head>
+<body>
+  <header class="chead">
+    <div class="brand"><span class="logo">S</span> SubVibe <span class="brand__sub">Skill</span></div>
+    <div class="ctitle" id="stitle"></div>
+    <div class="sk-actions">
+      <button class="chip" id="dlZip" disabled>Download skill (.zip)</button>
+    </div>
+  </header>
+
+  <main class="sk-body">
+    <aside class="sk-side">
+      <h3 class="ov">Clips</h3>
+      <ol class="sk-clips" id="clips"></ol>
+      <div class="note" id="clipsNote"></div>
+
+      <div class="sk-make" id="make">
+        <h3 class="ov">Write the skill</h3>
+        <div class="note" id="estimate">Reading the clips…</div>
+        <label class="sk-check" id="alsoRow" hidden><input type="checkbox" id="alsoTr" checked /> <span id="alsoLbl">Also write it in your language</span></label>
+        <button class="btn-primary" id="go" disabled>Write the skill</button>
+        <div class="prog" id="prog" hidden><i id="progBar"></i></div>
+        <div class="note" id="status"></div>
+      </div>
+
+      <div class="sk-how" id="how" hidden>
+        <h3 class="ov">Use it</h3>
+        <div class="note"><b>Claude Code:</b> unzip it into <code>~/.claude/skills/</code>, so the folder sits at <code>~/.claude/skills/<span class="skname"></span>/</code>. Start a new session and ask for it by name, e.g. “use the <span class="skname"></span> skill to check my answer”.</div>
+        <div class="note"><b>claude.ai:</b> Settings → Capabilities → Skills → Upload skill, and pick the .zip.</div>
+      </div>
+    </aside>
+
+    <section class="sk-main">
+      <div class="sk-empty" id="empty" hidden></div>
+      <div class="sk-frames" id="framesWrap" hidden>
+        <h3 class="ov" id="framesHead">Board frames</h3>
+        <div class="sk-strip" id="frames"></div>
+      </div>
+
+      <article class="sk-doc" id="doc" hidden>
+        <label class="sk-lbl">Name</label>
+        <input class="sk-name" id="name" spellcheck="false" maxlength="40" />
+        <label class="sk-lbl">When Claude should use it</label>
+        <textarea class="sk-desc" id="desc" rows="3"></textarea>
+        <p class="sk-overview" id="overview"></p>
+
+        <div class="seg2 sk-tabs" id="tabs" hidden><button data-t="orig" class="on" id="tabOrig">Original</button><button data-t="tr" id="tabTr">Translation</button></div>
+
+        <h2 class="sk-h">Ideas</h2>
+        <div id="ideas"></div>
+        <h2 class="sk-h" id="exHead" hidden>Worked examples</h2>
+        <div id="examples"></div>
+      </article>
+    </section>
+  </main>
+
+  <div class="ctoast" id="toast" hidden></div>
+  <script src="shared/cues.js"></script>
+  <script src="shared/langs.js"></script>
+  <script src="shared/pricing.js"></script>
+  <script src="shared/zip.js"></script>
+  <script src="shared/skillframes.js"></script>
+  <script src="shared/skill.js"></script>
+  <script src="skill.js"></script>
+</body>
+</html>

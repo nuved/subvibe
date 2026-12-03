@@ -25,7 +25,7 @@ test("parseEnvelope: a plain-text result that is JSON still parses; non-JSON tex
 
 test("parseEnvelope: errors name the cause in plain words", () => {
   // the exact not-logged-in envelope seen when the keychain is unreachable
-  assert.throws(() => C.parseEnvelope({ ok: true, envelope: { is_error: true, subtype: "success", result: "Not logged in · Please run /login", terminal_reason: "api_error" } }), /not logged in .*\/login/i);
+  assert.throws(() => C.parseEnvelope({ ok: true, envelope: { is_error: true, subtype: "success", result: "Not logged in · Please run /login", terminal_reason: "api_error" } }), /not logged in .*log in/i);
   assert.throws(() => C.parseEnvelope({ ok: false, error: "claude exited 1: boom" }), /bridge: claude exited 1/);
   assert.throws(() => C.parseEnvelope(null), /returned nothing/);
   assert.throws(() => C.parseEnvelope({ ok: true }), /no result envelope/);
@@ -33,7 +33,7 @@ test("parseEnvelope: errors name the cause in plain words", () => {
 });
 
 test("connectError maps Chrome's native-messaging failures to the install hint", () => {
-  assert.match(C.connectError("Specified native messaging host not found."), /isn't installed/);
+  assert.match(C.connectError("Specified native messaging host not found."), /isn't connected yet/);
   assert.match(C.connectError("Access to the specified native messaging host is forbidden."), /different extension id/);
   assert.match(C.connectError("Native host has exited."), /stopped unexpectedly/);
   assert.match(C.connectError(""), /not reachable/);
@@ -47,4 +47,15 @@ test("cliModel maps the picker to CLI model ids and falls back to Sonnet", () =>
   assert.equal(C.cliModel("claude-opus-5-5"), "claude-opus-5-5");
   assert.equal(C.cliModel("gpt-4o-mini"), "claude-sonnet-5-5");
   assert.equal(C.HOST, "com.subvibe.claude");
+});
+
+test("installCommand: a store install fetches the installer from its own version's tag; a folder runs its own", () => {
+  const C = globalThis.SV_CLI, id = "abcdefghijklmnopabcdefghijklmnop";
+  assert.equal(C.installCommand(id, "1330.6.0", false),
+    "curl -fsSL https://raw.githubusercontent.com/nuved/subvibe/v1330.6.0/bridge/install.sh | bash -s -- --ref v1330.6.0 " + id);
+  assert.equal(C.installCommand(id, "", true), "bash bridge/install.sh " + id);
+  // Firefox's id is its gecko id; the installer gets --firefox instead (an id would be refused).
+  assert.equal(C.installCommand("subvibe@nimanou.com", "1330.6.0", false),
+    "curl -fsSL https://raw.githubusercontent.com/nuved/subvibe/v1330.6.0/bridge/install.sh | bash -s -- --ref v1330.6.0 --firefox");
+  assert.equal(C.installCommand("subvibe@nimanou.com", "", true), "bash bridge/install.sh --firefox");
 });

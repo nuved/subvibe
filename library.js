@@ -4,6 +4,7 @@
 // writes, via the background worker (CACHE_LIST / CACHE_DELETE / CACHE_CLEAR).
 
 const el = (id) => document.getElementById(id);
+if (globalThis.SV_EDITION && globalThis.SV_EDITION.store) document.documentElement.classList.add("ed-store"); // hides [data-extra]
 const langMeta = window.svLangMeta;
 const { audioRows, trackCues, download, safeName, exportSrt, exportAudio } = window.SV_EXPORT;
 
@@ -455,8 +456,37 @@ function render() {
   }
 }
 
+// ── Skills (made in skill.html from clips; kept in chrome.storage.local) ──────────
+async function renderSkills() {
+  const { skills } = await chrome.storage.local.get("skills");
+  const list = Array.isArray(skills) ? skills.filter((s) => s && s.id) : [];
+  el("skillsBox").hidden = !list.length;
+  el("skillsCnt").textContent = list.length ? String(list.length) : "";
+  const box = el("skillsList"); box.textContent = "";
+  for (const sk of list) {
+    const row = document.createElement("div"); row.className = "skrow";
+    const n = document.createElement("span"); n.className = "n"; n.textContent = sk.name || "skill";
+    const m = document.createElement("span"); m.className = "m";
+    m.textContent = (sk.clips || 0) + (sk.clips === 1 ? " clip" : " clips") + " · " + (sk.ideas || 0) + (sk.ideas === 1 ? " idea" : " ideas") + " · " + new Date(sk.ts || 0).toLocaleDateString();
+    const sp = document.createElement("span"); sp.className = "sp";
+    const open = document.createElement("button"); open.textContent = "Open";
+    open.addEventListener("click", () => window.open("skill.html?skill=" + encodeURIComponent(sk.id), "_blank"));
+    const rm = document.createElement("button"); rm.className = "x"; rm.textContent = "Remove";
+    rm.addEventListener("click", async () => {
+      if (!confirm("Remove the skill " + (sk.name || "") + " from SubVibe? A copy you downloaded stays where it is.")) return;
+      const cur = (await chrome.storage.local.get("skills")).skills;
+      await chrome.storage.local.set({ skills: (Array.isArray(cur) ? cur : []).filter((x) => x && x.id !== sk.id) });
+      await chrome.storage.local.remove("skill:" + sk.id);
+      renderSkills();
+    });
+    row.append(n, m, sp, open, rm);
+    box.appendChild(row);
+  }
+}
+
 // ── load + events ───────────────────────────────────────────────────────────────
 async function refresh() {
+  renderSkills().catch(() => {});
   if (!repaired) {
     repaired = true;
     await chrome.runtime.sendMessage({ type: "REPAIR_LABELS" }).catch(() => null);

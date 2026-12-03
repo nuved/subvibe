@@ -11,7 +11,7 @@
 // exists); the Firefox build runs it as an EVENT PAGE (importScripts is a
 // worker-only API) where build.sh lists these files in background.scripts
 // instead — same globalThis globals either way, so guard rather than crash.
-if (typeof importScripts === "function") importScripts("shared/pricing.js", "shared/leitner.js", "shared/stopwords.js", "shared/vocab.js", "shared/simplify.js", "shared/shot.js", "shared/cli.js", "shared/dossier.js", "shared/tmdb.js");
+if (typeof importScripts === "function") importScripts("shared/edition.js", "shared/livemodel.js", "shared/pricing.js", "shared/leitner.js", "shared/stopwords.js", "shared/vocab.js", "shared/simplify.js", "shared/shot.js", "shared/cli.js", "shared/dossier.js", "shared/tmdb.js", "shared/keycheck.js", "shared/skill.js");
 
 const OPENAI_CHAT = "https://api.openai.com/v1/chat/completions";
 const TRANSLATE_MODEL = "gpt-4o-mini";
@@ -708,6 +708,53 @@ function retryAfterMs(res) {
   return Math.round(Math.min(isFinite(s) && s > 0 ? s : 4, 25) * 1000);
 }
 
+// The Keys tab's Check (VERIFY_* messages) and the popup's once-a-day re-check.
+async function verifyKey(provider, key, model) {
+  const out = { ok: false, provider, ts: Date.now() };
+  try {
+    if (provider === "openai") {
+      const r = await fetch(OPENAI_CHAT, { method: "POST", headers: { Authorization: "Bearer " + key, "Content-Type": "application/json" },
+        body: JSON.stringify({ model: TRANSLATE_MODEL, max_tokens: 1, messages: [{ role: "user", content: "hi" }] }) });
+      out.status = r.status; out.model = TRANSLATE_MODEL;
+      if (r.ok) out.ok = true; else { const t = await r.text(); Object.assign(out, SV_KEYCHECK.explain("openai", r.status, t, TRANSLATE_MODEL)); }
+    } else if (provider === "claude") {
+      const h = { "x-api-key": key, "anthropic-version": ANTHROPIC_VERSION, "anthropic-dangerous-direct-browser-access": "true" };
+      const lr = await fetch("https://api.anthropic.com/v1/models?limit=100", { headers: h });
+      if (!lr.ok) { out.status = lr.status; Object.assign(out, SV_KEYCHECK.explain("claude", lr.status, await lr.text())); }
+      else {
+        try { out.models = ((await lr.json()).data || []).map((m) => m && m.id).filter(Boolean); } catch (e) { out.models = null; }
+        const m = String(model || "claude-sonnet-5-5");
+        const body = { model: m, max_tokens: 1, messages: [{ role: "user", content: "hi" }] };
+        if (!/haiku/.test(m)) body.thinking = { type: "disabled" }; // same rule as translateChunkClaude
+        const r = await fetch(ANTHROPIC_MESSAGES, { method: "POST", headers: { ...h, "content-type": "application/json" }, body: JSON.stringify(body) });
+        out.status = r.status; out.model = m;
+        if (r.ok) out.ok = true; else Object.assign(out, SV_KEYCHECK.explain("claude", r.status, await r.text(), m));
+      }
+    } else {
+      const r = await fetch(GEMINI_MODELS, { headers: { "x-goog-api-key": key } });
+      out.status = r.status;
+      if (r.ok) out.ok = true; else Object.assign(out, SV_KEYCHECK.explain("gemini", r.status, await r.text()));
+    }
+  } catch (e) {
+    out.kind = "offline"; out.message = "Couldn't reach " + SV_KEYCHECK.NAME[provider] + ". Check the internet connection and try again.";
+  }
+  // The popup re-checks all three keys at once: chain the read-modify-write so
+  // one provider's result never overwrites another's.
+  if (out.kind !== "offline") await (keyCheckSave = keyCheckSave.then(async () => {
+    const { keyChecks = {} } = await chrome.storage.local.get("keyChecks");
+    keyChecks[provider] = { tail: key.slice(-4), ok: out.ok, kind: out.kind || "", message: out.message || "", model: out.model || "", models: out.models || keyChecks[provider]?.models || null, ts: out.ts };
+    await chrome.storage.local.set({ keyChecks });
+  }).catch(() => {}));
+  return out;
+}
+let keyCheckSave = Promise.resolve();
+
+// A failed provider call as one plain sentence (shared/keycheck.js). A 429 that is
+// really "no credit left" stops at once instead of burning three retries and then
+// telling the user "rate limited"; only a real rate limit or outage retries.
+const apiKind = (provider, status, body, model) => SV_KEYCHECK.explain(provider, status, body, model).kind;
+const apiError = (provider, status, body, model) => new Error(SV_KEYCHECK.explain(provider, status, body, model).message);
+
 async function translateChunk(lines, source, target, apiKey, context, keepTerms, keepNames, model, kind) {
   const userPayload = context && context.length ? { count: lines.length, context, lines } : { count: lines.length, lines };
   const body = {
@@ -746,15 +793,11 @@ async function translateChunk(lines, source, target, apiKey, context, keepTerms,
       };
     }
     lastStatus = res.status; lastBody = txt;
-    if (!TRANSIENT_HTTP.has(res.status)) break; // permanent (e.g. 401 bad key) → don't waste retries
+    if (!TRANSIENT_HTTP.has(res.status) || !SV_KEYCHECK.transient(apiKind("openai", res.status, txt))) break; // permanent (bad key, no credit) → don't waste retries
   }
   // NEVER surface the raw body: OpenAI's 5xx come back as a Cloudflare HTML page —
-  // that's what dumped the wall of <!DOCTYPE html> into the overlay.
-  const detail = lastStatus >= 500 ? "OpenAI is temporarily unavailable — retrying"
-    : lastStatus === 429 ? "rate limited by OpenAI"
-    : /^\s*<(?:!doctype|html|\?xml)/i.test(lastBody || "") ? "unexpected non-JSON response"
-    : (lastBody || "").replace(/\s+/g, " ").slice(0, 140);
-  throw new Error(`OpenAI ${lastStatus}: ${detail}`);
+  // keycheck never quotes HTML.
+  throw apiError("openai", lastStatus, lastBody, TRANSLATE_MODEL);
 }
 
 // Claude (Anthropic) translate path — same systemPrompt(...) as OpenAI (so
@@ -823,24 +866,22 @@ async function translateChunkClaude(lines, source, target, apiKey, context, keep
       delete body.output_config;
       continue;
     }
-    if (!TRANSIENT_HTTP.has(res.status)) break; // permanent (e.g. 401 bad key) → don't waste retries
+    if (!TRANSIENT_HTTP.has(res.status) || !SV_KEYCHECK.transient(apiKind("claude", res.status, txt))) break; // permanent (bad key, no credit) → don't waste retries
   }
-  const detail = lastStatus >= 500 ? "Claude is temporarily unavailable — retrying"
-    : lastStatus === 429 ? "rate limited by Anthropic"
-    : /^\s*<(?:!doctype|html|\?xml)/i.test(lastBody || "") ? "unexpected non-JSON response"
-    : (lastBody || "").replace(/\s+/g, " ").slice(0, 140);
-  throw new Error(`Claude ${lastStatus}: ${detail}`);
+  throw apiError("claude", lastStatus, lastBody, model);
 }
 
 // Three translation engines: "openai" and "claude" over the user's API key,
 // "claude-cli" = Claude Code on this machine through the native-messaging
 // bridge (bridge/), on the user's own subscription — no key, the bridge's
 // presence is the key.
-const providerOf = (tp) => (tp === "claude" ? "claude" : tp === "claude-cli" ? "claude-cli" : "openai");
+const providerOf = (tp) => (tp === "claude" ? "claude" : tp === "claude-cli" && SV_EDITION.has("bridge") ? "claude-cli" : "openai"); // no bridge in the store edition
 const keyFor = (provider, keys) => (provider === "claude-cli" ? "cli" : provider === "claude" ? (keys && keys.anthropicKey) : (keys && keys.apiKey));
 const modelFor = (provider, claudeModel) => (provider === "openai" ? TRANSLATE_MODEL : resolveClaudeModel(claudeModel));
 function cliSend(msg) {
   return new Promise((resolve, reject) => {
+    // The store package can't start programs (no nativeMessaging in its manifest).
+    if (!SV_EDITION.has("bridge") || !chrome.runtime.sendNativeMessage) return reject(new Error("Claude Code isn't part of the Chrome Web Store version of SubVibe. Pick OpenAI or Claude with an API key."));
     try {
       chrome.runtime.sendNativeMessage(SV_CLI.HOST, msg, (reply) => {
         if (chrome.runtime.lastError) return reject(new Error(SV_CLI.connectError(chrome.runtime.lastError.message)));
@@ -890,7 +931,8 @@ async function cliChatNow(system, user, schema, model, opts) {
   let budget = Math.max(CLI_CALL_SECONDS, (opts && opts.seconds) || 0);
   if (/fable/.test(m)) budget = Math.max(budget, FABLE_CALL_SECONDS);
   const effort = (opts && opts.effort) || "low";
-  const call = (mm, secs) => cliSend({ type: "chat", system, prompt: user, model: mm, schema: schema ? schema.schema : null, effort, maxSeconds: secs }).then((reply) => SV_CLI.parseEnvelope(reply));
+  const images = opts && Array.isArray(opts.images) && opts.images.length ? opts.images : undefined; // bridge v3+
+  const call = (mm, secs) => cliSend({ type: "chat", system, prompt: user, model: mm, schema: schema ? schema.schema : null, effort, maxSeconds: secs, images }).then((reply) => SV_CLI.parseEnvelope(reply));
   try { return await call(m, budget); }
   catch (e) {
     const msg = String((e && e.message) || e);
@@ -1331,7 +1373,7 @@ async function shotStudy(msg) {
   // from. A partial run is saved — some grammar beats a spinner and a word.
   if (!merged.blocks.length) {
     await logCall({ ...meta, ms: Date.now() - started, inTok, outTok, cacheR, cacheW, ok: false, err: lastErr, provider, model });
-    if (/key/i.test(lastErr)) return { ok: false, error: "no-key" };
+    if (/API key yet/.test(lastErr)) return { ok: false, error: "no-key" };
     return { ok: false, error: "failed", detail: lastErr, chunks: total };
   }
   await logCall({ ...meta, ms: Date.now() - started, inTok, outTok, cacheR, cacheW, ok: !failed, err: lastErr, provider, model });
@@ -1662,6 +1704,35 @@ async function tipsSheet(msg) {
 // "Tips for this clip": explain every line in the clip's trim range (cached
 // per video line), then a sheet of just those lines. Slides for Instagram in
 // the editor turn it into the carousel pages that follow the clip.
+// Video → Skill (skill.html): one model call per step, through the chosen provider.
+//   step "clip":      { clip: { title, url, lines: [{ ms, o }] }, frames: [{ ms, data }] } → CLIP_SCHEMA
+//   step "merge":     { clips: [{ title, ideas: [titles] }] }                              → MERGE_SCHEMA
+//   step "translate": { target, ideas, examples }                                         → TRANSLATE_SCHEMA
+async function skillCall(msg) {
+  const K = SV_SKILL, started = Date.now();
+  let system, payload, schema, images = [], title;
+  if (msg.step === "clip") {
+    const frames = (Array.isArray(msg.frames) ? msg.frames : []).filter((f) => f && /^[A-Za-z0-9+/]+=*$/.test(String(f.data || ""))).slice(0, 24);
+    images = frames.map((f) => ({ media_type: "image/jpeg", data: f.data }));
+    system = K.clipSystem(); payload = K.clipPayload(msg.clip || {}, frames); schema = K.CLIP_SCHEMA;
+    title = "Skill: " + String((msg.clip && msg.clip.title) || "clip").slice(0, 40);
+  } else if (msg.step === "merge") {
+    system = K.mergeSystem(); payload = { clips: Array.isArray(msg.clips) ? msg.clips : [] }; schema = K.MERGE_SCHEMA; title = "Skill: name and order";
+  } else if (msg.step === "translate") {
+    system = K.translateSystem(langName(String(msg.target || "en"))); payload = { ideas: msg.ideas || [], examples: msg.examples || [] }; schema = K.TRANSLATE_SCHEMA;
+    title = "Skill: " + langName(String(msg.target || "en")) + " copy";
+  } else return { ok: false, error: "unknown step" };
+  try {
+    const r = await llmJSON(system, payload, schema, { images, seconds: 300 });
+    try { await logCall({ ts: started, site: "skill", title, kind: "skill", lines: (payload.lines || []).length, ms: Date.now() - started, inTok: (r.usage && r.usage.prompt_tokens) || 0, outTok: (r.usage && r.usage.completion_tokens) || 0, cacheR: (r.usage && r.usage.cache_r) || 0, cacheW: (r.usage && r.usage.cache_w) || 0, ok: true, provider: r.provider, model: r.model }); } catch (e2) {}
+    return { ok: true, answer: r.parsed || {}, provider: r.provider, model: r.model };
+  } catch (e) {
+    const err = String((e && e.message) || e);
+    try { await logCall({ ts: started, site: "skill", title, kind: "skill", lines: 0, ms: Date.now() - started, inTok: 0, outTok: 0, ok: false, err, provider: "", model: "" }); } catch (e2) {}
+    return { ok: false, error: err };
+  }
+}
+
 async function clipTips(msg) {
   // `lines` are chunks (each may carry its sentences); a bare line is a one-sentence chunk.
   const base = String(msg.base || ""), lines = Array.isArray(msg.lines) ? msg.lines.filter((l) => l && l.s).slice(0, 40) : [];
@@ -1674,7 +1745,7 @@ async function clipTips(msg) {
       const r = await explainLine(base, sTxt, msg.lang, { title: msg.title, sample: msg.sample, before: lines[i - 1] ? [norm(lines[i - 1].s)] : [], after: lines[i + 1] ? [norm(lines[i + 1].s)] : [] });
       if (r && r.ok && r.tr) entries.push({ s: sTxt, tr: r.tr, simple: r.simple || "", g: r.g, words: r.words || [], lang: r.lang || "", at: i,
         sentences: Array.isArray(lines[i].sentences) ? lines[i].sentences.map((x) => ({ s: norm(x.s), tr: norm(x.tr) })).filter((x) => x.s) : null });
-    } catch (e) { if (/key/i.test(String((e && e.message) || e))) return { ok: false, error: "no-key" }; }
+    } catch (e) { if (/API key yet/.test(String((e && e.message) || e))) return { ok: false, error: "no-key" }; }
   }
   if (!entries.length) return { ok: false, error: "network" };
   const { targets } = await chrome.storage.local.get("targets");
@@ -1733,10 +1804,10 @@ async function snapViaCapture(tab) {
   let prep = null;
   try { prep = await chrome.tabs.sendMessage(tab.id, { type: "SV_SNAP_PREP" }); } catch (e) { prep = null; }
   if (!prep || !prep.ok) { try { await chrome.tabs.sendMessage(tab.id, { type: "SV_SNAP_DONE" }); } catch (e) {} chrome.action.setTitle({ tabId: tab.id, title: "SubVibe: no subtitles here to snap" }); return { ok: false, error: (prep && prep.error) || "prep" }; }
-  let shot = null;
-  try { shot = await chrome.tabs.captureVisibleTab(tab.windowId, { format: "png" }); } catch (e) { shot = null; }
+  let shot = null, why = "capture";
+  try { shot = await chrome.tabs.captureVisibleTab(tab.windowId, { format: "png" }); } catch (e) { shot = null; why = captureErr(e); }
   try { await chrome.tabs.sendMessage(tab.id, { type: "SV_SNAP_DONE" }); } catch (e) {}
-  if (!shot) return { ok: false, error: "capture" };
+  if (!shot) return { ok: false, error: why };
   // crop the video's box out of the screen capture (device pixels)
   const bmp = await createImageBitmap(await (await fetch(shot)).blob());
   const k = prep.dpr || 1, r = prep.rect;
@@ -1747,6 +1818,35 @@ async function snapViaCapture(tab) {
   const frame = await new Promise((res) => { const fr = new FileReader(); fr.onload = () => res(fr.result); fr.readAsDataURL(blob); });
   const lr = prep.lineRect ? { x: prep.lineRect.x * k, y: prep.lineRect.y * k, w: prep.lineRect.w * k, h: prep.lineRect.h * k } : null;
   return tipsSnap({ frame, w: sw, h: sh, lineRect: lr, chunks: prep.chunks, line: prep.chunks && prep.chunks[0], lang: prep.lang, title: prep.title, url: prep.url, base: prep.base }, { tab });
+}
+// The video's error line says a key needs fixing: open the popup on its Keys section (the gear
+// pane, with the key list unfolded). openPopup works from this message; where it doesn't
+// (Firefox, an unfocused window) the popup opens as a tab instead.
+async function openKeys(tab) {
+  const { uiFold } = await chrome.storage.local.get("uiFold");
+  await chrome.storage.local.set({ uiTab: "keys", uiFold: { ...(uiFold || {}), keysDetails: true } });
+  try { await chrome.action.openPopup(tab && tab.windowId != null ? { windowId: tab.windowId } : undefined); return { ok: true, how: "popup" }; } catch (e) {}
+  try { await chrome.tabs.create({ url: chrome.runtime.getURL("popup.html"), index: tab && tab.index != null ? tab.index + 1 : undefined }); return { ok: true, how: "tab" }; } catch (e) { return { ok: false }; }
+}
+// A URL a page handed us is fetched only when it is a public http(s) address.
+function publicWebUrl(u) {
+  let x; try { x = new URL(String(u)); } catch (e) { return false; }
+  if (x.protocol !== "https:" && x.protocol !== "http:") return false;
+  const h = x.hostname.toLowerCase().replace(/^\[|\]$/g, "").replace(/\.$/, ""); // "localhost." is localhost
+  if (!h || h === "localhost" || /\.(localhost|local|internal|lan|home|arpa)$/.test(h) || !h.includes(".") && !h.includes(":")) return false;
+  const v4 = h.match(/^(\d+)\.(\d+)\.(\d+)\.(\d+)$/);
+  if (v4) { const [a, b] = [+v4[1], +v4[2]]; if (a === 10 || a === 127 || a === 0 || a >= 224 || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 100 && b >= 64 && b <= 127)) return false; }
+  if (h.includes(":") && (/^(::1?|fe[89ab]|f[cd]|::ffff:)/i.test(h))) return false;
+  return true;
+}
+// captureVisibleTab needs activeTab (a click on the SubVibe icon, a SubVibe shortcut or the
+// context menu, on this tab) or the optional <all_urls> origin. A click on an in-page button
+// grants neither, so a refusal there is "grant": the page offers capture-permission.html.
+function captureErr(e) { return /activeTab|all_urls/i.test(String((e && e.message) || e)) ? "grant" : "capture"; }
+async function capturePerm(open) {
+  let has = false; try { has = await chrome.permissions.contains({ origins: ["<all_urls>"] }); } catch (e) { has = false; }
+  if (!has && open) { try { await chrome.tabs.create({ url: chrome.runtime.getURL("capture-permission.html") }); } catch (e) { return { ok: false, has }; } }
+  return { ok: true, has, opened: !has && !!open };
 }
 // ── Scene camera: one small frame per chunk, from the visible tab — the same screen route as
 // "Frame + this chunk from the screen", so protected video works and no prompt is needed on a
@@ -1763,33 +1863,6 @@ function frameSharpness(bmp) {
   let s = 0, s2 = 0, n = 0;
   for (let y = 1; y < H - 1; y++) for (let x = 1; x < W - 1; x++) { const i = y * W + x, l = 4 * g[i] - g[i - 1] - g[i + 1] - g[i - W] - g[i + W]; s += l; s2 += l * l; n++; }
   return Math.round(s2 / n - (s / n) * (s / n));
-}
-async function sceneFrame(msg, sender) {
-  const tab = sender && sender.tab; if (!tab || tab.id == null) return { ok: false, error: "no-tab" };
-  const base = String(msg.base || ""), k = msg.k | 0; if (!base) return { ok: false, error: "empty" };
-  const key = "frame:" + base + ":" + k;
-  const have = await idbVocabGet(key);
-  // A retry (the first frame was soft) shoots again and keeps the sharper of the two; any other call returns what is kept.
-  if (have && have.d && !(msg.retry && have.sharp != null)) return { ok: true, k, frame: have.d, sharp: have.sharp, cached: true };
-  let live = null; try { live = await chrome.tabs.get(tab.id); } catch (e) {}
-  if (!live || !live.active) return { ok: false, error: "not-visible" };
-  // captureVisibleTab needs activeTab, which the user grants for this tab by opening the popup once
-  // (or pressing a SubVibe shortcut) — a plain host permission is not enough. Until then: "grant".
-  let shot = null; try { shot = await chrome.tabs.captureVisibleTab(tab.windowId, { format: "jpeg", quality: 88 }); } catch (e) { return { ok: false, error: /activeTab|all_urls/i.test(String((e && e.message) || e)) ? "grant" : "capture" }; }
-  if (!shot) return { ok: false, error: "capture" };
-  const bmp = await createImageBitmap(await (await fetch(shot)).blob());
-  const dpr = +msg.dpr || 1, r = msg.rect || { x: 0, y: 0, w: bmp.width / dpr, h: bmp.height / dpr };
-  const sx = Math.max(0, Math.round(r.x * dpr)), sy = Math.max(0, Math.round(r.y * dpr));
-  const sw = Math.max(8, Math.min(bmp.width - sx, Math.round(r.w * dpr))), sh = Math.max(8, Math.min(bmp.height - sy, Math.round(r.h * dpr)));
-  const scale = Math.min(1, FRAME_W / sw);
-  const c = new OffscreenCanvas(Math.max(8, Math.round(sw * scale)), Math.max(8, Math.round(sh * scale)));
-  c.getContext("2d").drawImage(bmp, sx, sy, sw, sh, 0, 0, c.width, c.height);
-  const blob = await c.convertToBlob({ type: "image/jpeg", quality: 0.74 });
-  const d = await new Promise((res) => { const fr = new FileReader(); fr.onload = () => res(fr.result); fr.readAsDataURL(blob); });
-  let sharp = 0; try { sharp = frameSharpness(bmp); } catch (e) { sharp = 0; }
-  if (have && have.d && have.sharp != null && have.sharp >= sharp) return { ok: true, k, frame: have.d, sharp: have.sharp, kept: true }; // the first shot was the better one
-  await idbVocabPut(key, { base, k, ms: +msg.ms || 0, at: Date.now(), d, sharp });
-  return { ok: true, k, frame: d, sharp };
 }
 async function sceneFrames(msg) {
   const base = String(msg.base || ""), ks = (Array.isArray(msg.ks) ? msg.ks : []).map((x) => x | 0).slice(0, 12);
@@ -1896,6 +1969,8 @@ async function llmJSON(system, userPayload, schema, opts) {
   }
   const model = modelFor(provider, claudeModel);
   const user = JSON.stringify(userPayload);
+  // Pictures (a skill's board frames): [{ media_type, data: base64 }], before the text.
+  const imgs = opts && Array.isArray(opts.images) ? opts.images : [];
   if (provider === "claude-cli") {
     const r = await cliChat(system, user, schema, model, opts);
     let parsed;
@@ -1909,7 +1984,7 @@ async function llmJSON(system, userPayload, schema, opts) {
     body = {
       model, max_tokens: 8192,
       system: [{ type: "text", text: system, cache_control: { type: "ephemeral" } }],
-      messages: [{ role: "user", content: user }],
+      messages: [{ role: "user", content: imgs.length ? [...imgs.map((i) => ({ type: "image", source: { type: "base64", media_type: i.media_type, data: i.data } })), { type: "text", text: user }] : user }],
     };
     if (schema) body.output_config = { format: { type: "json_schema", schema: schema.schema } };
     if (!/haiku/.test(model)) body.thinking = { type: "disabled" }; // same rule as translateChunkClaude
@@ -1919,7 +1994,7 @@ async function llmJSON(system, userPayload, schema, opts) {
     body = {
       model, temperature: 0,
       response_format: schema ? { type: "json_schema", json_schema: schema } : { type: "json_object" },
-      messages: [{ role: "system", content: system }, { role: "user", content: user }],
+      messages: [{ role: "system", content: system }, { role: "user", content: imgs.length ? [{ type: "text", text: user }, ...imgs.map((i) => ({ type: "image_url", image_url: { url: "data:" + i.media_type + ";base64," + i.data } }))] : user }],
     };
   }
   let lastStatus = 0, lastBody = "", waitMs = 0;
@@ -1958,14 +2033,9 @@ async function llmJSON(system, userPayload, schema, opts) {
       delete body.output_config;
       continue;
     }
-    if (!TRANSIENT_HTTP.has(res.status)) break;
+    if (!TRANSIENT_HTTP.has(res.status) || !SV_KEYCHECK.transient(apiKind(provider, res.status, txt))) break;
   }
-  const who = provider === "claude" ? "Claude" : "OpenAI";
-  const detail = lastStatus >= 500 ? `${who} is temporarily unavailable — retrying`
-    : lastStatus === 429 ? `rate limited by ${who}`
-    : /^\s*<(?:!doctype|html|\?xml)/i.test(lastBody || "") ? "unexpected non-JSON response"
-    : (lastBody || "").replace(/\s+/g, " ").slice(0, 140);
-  throw new Error(`${who} ${lastStatus}: ${detail}`);
+  throw apiError(provider, lastStatus, lastBody, model);
 }
 
 // ─── TTS (dub speech) ────────────────────────────────────────────────────────
@@ -2169,6 +2239,86 @@ async function logCall(rec) {
   } catch {}
 }
 
+// ── Live Translate: the note for the interpreter ───────────────────────────────────────────────
+// Gemini 4 Live Translate reads a short note at setup (shared/livemodel.js). SubVibe writes it
+// from what it has: the video's title, the listener's kept names and terms, and, when the page
+// has a caption track, a briefing a cheap text model writes from a sample of those lines (names
+// heard, how people speak, a few terms with one fixed translation). The briefing runs on the
+// Gemini key Live already needs, so every Live user has it and the text goes to the company that
+// hears the sound anyway. Model and prices: ai.google.dev/gemini-api/docs/pricing, read
+// 2026-12-03 (gemini-3.5-flash-lite, stable, $0.30 in / $2.50 out per 1M, thinking "minimal").
+// The call is the Interactions API as documented, stateless (store:false: nothing kept by Google).
+const LIVE_BRIEF_MODEL = "gemini-3.5-flash-lite";
+const GEMINI_INTERACTIONS = "https://generativelanguage.googleapis.com/v1beta/interactions";
+const LIVE_BRIEF_WAIT_MS = 2500; // Start never waits longer than this for a briefing; a late one is kept for the next start
+const LIVE_BRIEF_MIN_LINES = 6;  // fewer caption lines than this say too little: the title alone goes
+const LIVE_BRIEF_SCHEMA = { type: "object", properties: {
+  about: { type: "string" }, register: { type: "string" }, names: { type: "array", items: { type: "string" } },
+  terms: { type: "array", items: { type: "object", properties: { from: { type: "string" }, to: { type: "string" } }, required: ["from", "to"] } },
+}, required: ["about", "register", "names", "terms"] };
+function liveBriefPrompt(target) {
+  return `You prepare a simultaneous interpreter who will translate the sound of a video into ${target}. The user message is JSON: {"title":"…","lines":[…a sample of the video's own subtitle lines, in order…]}. ` +
+    `Return STRICT JSON {"about":"…","register":"…","names":["…"],"terms":[{"from":"…","to":"…"}]}, all in English except "to". ` +
+    `about = one sentence: what kind of video this is and its topic. register = one sentence telling the interpreter how to speak so it matches the speakers (casual or formal, slang, jokes, technical). ` +
+    `names = up to 12 proper names (people, places, teams, brands, titles) that appear in the title or the lines and should be said as they are. ` +
+    `terms = up to 10 technical or recurring terms from the lines whose translation should stay the same every time: "from" exactly as in the lines, "to" the natural ${target} term. ` +
+    `Use ONLY what the title and the lines show: never guess a name, a plot or a fact; an empty list or "" is right when unsure.`;
+}
+const liveBriefBusy = new Map();
+let liveNoteText = ""; // what this session's interpreter was told; the popup shows it
+function liveBrief(key, cx, target, targetCode) {
+  const id = "livebrief:" + cx.base + "|" + targetCode;
+  if (liveBriefBusy.has(id)) return liveBriefBusy.get(id);
+  const p = (async () => {
+    const hit = await idbVocabGet(id).catch(() => null);
+    if (hit && hit.text) return hit.text;
+    const lines = (Array.isArray(cx.lines) ? cx.lines : []).map((l) => String(l).slice(0, 160)).filter(Boolean).slice(0, 40);
+    if (!key || lines.length < LIVE_BRIEF_MIN_LINES) return "";
+    const started = Date.now(), title = String(cx.title || "").slice(0, 160);
+    const row = { ts: started, site: "live", title: "Live briefing: " + title.slice(0, 40), kind: "enrich", lines: lines.length, provider: "gemini", model: LIVE_BRIEF_MODEL };
+    try {
+      const res = await fetch(GEMINI_INTERACTIONS, {
+        method: "POST",
+        headers: { "x-goog-api-key": key, "Content-Type": "application/json", "Api-Revision": "2026-05-20" },
+        body: JSON.stringify({ model: LIVE_BRIEF_MODEL, store: false, system_instruction: liveBriefPrompt(target), input: JSON.stringify({ title, lines }),
+          response_format: { type: "text", mime_type: "application/json", schema: LIVE_BRIEF_SCHEMA } }),
+      });
+      const txt = await res.text();
+      if (!res.ok) throw new Error("HTTP " + res.status + " " + txt.slice(0, 160));
+      const data = JSON.parse(txt);
+      const out = (data.steps || []).filter((s) => s && s.type === "model_output").flatMap((s) => s.content || []).filter((c) => c && c.type === "text").map((c) => c.text).join("");
+      const text = SV_LIVEMODEL.briefText(SV_VOCAB.parseLooseJSON(out));
+      const u = data.usage || {};
+      await logCall({ ...row, ms: Date.now() - started, inTok: u.total_input_tokens || 0, outTok: (u.total_output_tokens || 0) + (u.total_thought_tokens || 0), ok: true });
+      if (text) await idbVocabPut(id, { text, at: Date.now() });
+      return text;
+    } catch (e) {
+      await logCall({ ...row, ms: Date.now() - started, inTok: 0, outTok: 0, ok: false, err: String((e && e.message) || e).slice(0, 200) });
+      return "";
+    }
+  })().finally(() => liveBriefBusy.delete(id));
+  liveBriefBusy.set(id, p);
+  return p;
+}
+// What Live tells the interpreter for this start: { instruction, briefed }. Never throws, and
+// never holds Start longer than the page's 600 ms answer plus LIVE_BRIEF_WAIT_MS.
+async function liveNote(msg, tabId) {
+  try {
+    const st = await chrome.storage.local.get(["liveBrief", "keepNames", "keepTerms", "geminiKey"]);
+    if (st.liveBrief === false || !SV_LIVEMODEL.takesInstruction(SV_LIVEMODEL.resolve(msg.model))) return { instruction: "", briefed: false };
+    const wait = (ms, v) => new Promise((r) => setTimeout(() => r(v), ms));
+    let cx = null;
+    if (tabId != null) cx = await Promise.race([chrome.tabs.sendMessage(tabId, { type: "GET_LIVE_CONTEXT" }).catch(() => null), wait(600, null)]);
+    let title = String((cx && cx.title) || "").trim();
+    if (!title && tabId != null) { const tab = await chrome.tabs.get(tabId).catch(() => null); title = String((tab && tab.title) || "").replace(/^\(\d+\+?\)\s*/, "").trim(); }
+    const o = { title, target: msg.target, keepNames: st.keepNames !== false, keepTerms: st.keepTerms || "" };
+    let brief = "";
+    if (cx && cx.base) brief = await Promise.race([liveBrief(st.geminiKey, { base: cx.base, title, lines: cx.lines }, msg.target || "the target language", msg.targetCode || ""), wait(LIVE_BRIEF_WAIT_MS, "")]);
+    return { instruction: SV_LIVEMODEL.instruction({ ...o, brief }), briefed: !!brief };
+  } catch (e) { return { instruction: "", briefed: false }; }
+}
+// ── end: the note for the interpreter ──
+
 // ─── Installation hook ───────────────────────────────────────────────────────
 
 // First run only — never on update: the welcome page sets up language + key.
@@ -2176,6 +2326,8 @@ chrome.runtime.onInstalled.addListener(({ reason }) => {
   if (reason === "install") chrome.tabs.create({ url: chrome.runtime.getURL("welcome.html") });
   // Re-create on every install/update/reload — contextMenus.create throws
   // "duplicate id" if the menu already exists, so clear first.
+  // The store package has no right-click entries (its manifest carries no contextMenus).
+  if (!chrome.contextMenus || !SV_EDITION.has("shot")) return;
   chrome.contextMenus.removeAll(() => {
     chrome.contextMenus.create({
       id: "svSimplify",
@@ -2196,7 +2348,7 @@ chrome.runtime.onInstalled.addListener(({ reason }) => {
 
 // ---- Simplify Reader: right-click "Simplify with SubVibe" on any selection.
 // Nothing is injected anywhere until the user clicks the menu item (activeTab).
-chrome.contextMenus.onClicked.addListener(async (info, tab) => {
+if (chrome.contextMenus) chrome.contextMenus.onClicked.addListener(async (info, tab) => {
   if (Object.prototype.hasOwnProperty.call(SHOT_MENU, info.menuItemId)) {
     if (tab && tab.id != null) startShot(tab, SHOT_MENU[info.menuItemId]);
     return;
@@ -2671,7 +2823,7 @@ async function shotRetranslate(msg, sender) {
   } catch (e) {
     const m = String((e && e.message) || e);
     await logCall({ ...meta, ms: Date.now() - started, inTok: 0, outTok: 0, ok: false, err: m });
-    if (/key/i.test(m)) return { ok: false, error: "no-key" };
+    if (/API key yet/.test(m)) return { ok: false, error: "no-key" };
     const http = m.match(/\b(4\d\d|5\d\d)\b/);
     return { ok: false, error: http ? "http-" + http[1] : "network", detail: m };
   }
@@ -2772,8 +2924,16 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           // this cross-origin GET is CORS-exempt, unlike a content-script fetch.
           // Returns raw text; the content script parses it (the worker, being a
           // service worker, has no DOMParser).
+          // The URL comes from the page, so it's held to what a subtitle file can be: a public
+          // http(s) address. Never localhost, the LAN or another scheme, whatever the page asks
+          // (the optional <all_urls> screenshot grant would otherwise let it read them).
+          if (!publicWebUrl(msg.url)) { sendResponse({ error: "not a subtitle address" }); break; }
           try {
             const r = await fetch(msg.url, { credentials: "omit" });
+            // A public address can redirect into the LAN; the final one is checked too, and its
+            // body never goes back to the page. (A name that resolves to a LAN address can't be
+            // told apart from here; that read stays possible, without cookies.)
+            if (r.url && !publicWebUrl(r.url)) { sendResponse({ error: "not a subtitle address" }); break; }
             sendResponse({ ok: r.ok, status: r.status, text: await r.text() });
           } catch (e) {
             sendResponse({ error: String((e && e.message) || e) });
@@ -2878,39 +3038,16 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           await chrome.storage.local.set({ [CALL_LOG_KEY]: [] });
           sendResponse({ ok: true });
           break;
-        case "VERIFY_KEY": {
-          // Free, no-token check that the key is valid (GET /v1/models). Lets the
-          // popup show ✓/✗ before the user hits a video.
-          try {
-            const r = await fetch("https://api.openai.com/v1/models", { headers: { Authorization: "Bearer " + (msg.apiKey || "") } });
-            sendResponse({ ok: r.ok, status: r.status });
-          } catch (e) {
-            sendResponse({ ok: false, error: String((e && e.message) || e) });
-          }
-          break;
-        }
-        case "VERIFY_ANTHROPIC": {
-          // Same idea as VERIFY_KEY but for the Claude BYOK key: a cheap
-          // GET /v1/models with the Anthropic auth headers.
-          try {
-            const r = await fetch("https://api.anthropic.com/v1/models", {
-              headers: { "x-api-key": msg.apiKey || "", "anthropic-version": ANTHROPIC_VERSION, "anthropic-dangerous-direct-browser-access": "true" },
-            });
-            sendResponse({ ok: r.ok, status: r.status });
-          } catch (e) {
-            sendResponse({ ok: false, error: String((e && e.message) || e) });
-          }
-          break;
-        }
+        case "VERIFY_KEY":
+        case "VERIFY_ANTHROPIC":
         case "VERIFY_GEMINI": {
-          // Same idea as VERIFY_KEY but for the Gemini BYOK key: a cheap
-          // GET /v1beta/models with the x-goog-api-key header.
-          try {
-            const r = await fetch(GEMINI_MODELS, { headers: { "x-goog-api-key": msg.apiKey || "" } });
-            sendResponse({ ok: r.ok, status: r.status });
-          } catch (e) {
-            sendResponse({ ok: false, error: String((e && e.message) || e) });
-          }
+          // A real check, not just "the key exists": OpenAI and Anthropic get a
+          // 1-token call to the model SubVibe will use (catches no credit, no
+          // model access, region), Anthropic also lists the account's models for
+          // the picker. Each result is kept in keyChecks so the popup shows it
+          // (and the dot's colour) next time it opens.
+          const provider = msg.type === "VERIFY_KEY" ? "openai" : msg.type === "VERIFY_ANTHROPIC" ? "claude" : "gemini";
+          sendResponse(await verifyKey(provider, String(msg.apiKey || "").trim(), msg.model));
           break;
         }
         case "LOOKAHEAD": {
@@ -2979,7 +3116,11 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
             liveTabId = tabs && tabs[0] ? tabs[0].id : null;
           }
           liveActive = true;
+          let note = { instruction: "", briefed: false };
           try {
+            // Asked for before the capture page opens, so the two waits overlap; it is read
+            // before the stream id is minted (an id not used within seconds is dead).
+            const noteP = liveNote(msg, liveTabId);
             await ensureOffscreen();
             // A just-created document may still be parsing its scripts when a
             // broadcast goes out — a lost LIVE_START was an eternal
@@ -2990,6 +3131,10 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
               if (!ready) await new Promise((r) => setTimeout(r, 150));
             }
             if (!ready) throw new Error("loaded but never answered the ready ping");
+            // A briefing still being written is named in the popup instead of a bare "Connecting…".
+            const slow = setTimeout(() => chrome.runtime.sendMessage({ type: "LIVE_STATE", running: true, stage: "Reading the video's captions for the interpreter…" }).catch(() => {}), 500);
+            note = await noteP;
+            clearTimeout(slow);
             let streamId = null;
             if (msg.wantTab) {
               // Minted HERE, not in the popup: without consumerTabId a stream
@@ -3005,12 +3150,13 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
             // Hand the key over instead of letting the capture page read
             // storage itself — one less await over there that could stall.
             const { geminiKey } = await chrome.storage.local.get("geminiKey");
-            chrome.runtime.sendMessage({ type: "LIVE_START", key: geminiKey || "", streamId, origVol: msg.origVol, deviceId: msg.deviceId, target: msg.target, targetCode: msg.targetCode, model: msg.model, sync: msg.sync }).catch(() => {});
+            chrome.runtime.sendMessage({ type: "LIVE_START", key: geminiKey || "", streamId, origVol: msg.origVol, deviceId: msg.deviceId, target: msg.target, targetCode: msg.targetCode, model: msg.model, sync: msg.sync, instruction: note.instruction }).catch(() => {});
           } catch (e) {
             liveActive = false;
             chrome.runtime.sendMessage({ type: "LIVE_STATE", running: false, error: "capture page: " + (e.message || e) }).catch(() => {});
           }
-          sendResponse({ ok: true });
+          liveNoteText = liveActive ? note.instruction : "";
+          sendResponse({ ok: true, note: liveNoteText, briefed: note.briefed }); // the popup shows what the interpreter was told
           break;
         }
         case "LIVE_END": // popup→background; forwarded to the capture page as LIVE_STOP
@@ -3021,7 +3167,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           sendResponse({ ok: true });
           break;
         case "LIVE_QUERY":
-          sendResponse({ running: liveActive, tabId: liveTabId, hasOffscreen }); // hasOffscreen=false on Firefox (no offscreen API) → popup marks Live as Chrome-only
+          sendResponse({ running: liveActive, tabId: liveTabId, hasOffscreen, note: liveActive ? liveNoteText : "" }); // hasOffscreen=false on Firefox (no offscreen API) → popup marks Live as Chrome-only
           break;
         case "LIVE_TEXT":
           if (liveTabId != null) chrome.tabs.sendMessage(liveTabId, { type: "LIVE_LINE", original: msg.original, translated: msg.translated }).catch(() => {});
@@ -3363,6 +3509,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           }
           break;
         }
+        case "LIVE_NOTE_DROPPED": liveNoteText = ""; sendResponse({ ok: true }); break; // capture page → Google refused the setup with the note
         case "LIVE_SYNC": sendResponse({ ok: true }); break; // popup → the capture page hears it directly; nothing to do here
         case "TIPS_ESTIMATE": {
           // What one tip call costs on the provider in use, from its last 20 tip calls (null before the first).
@@ -3509,7 +3656,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           sendResponse(await simplifyText(msg.text));
           break;
         case "CLI_PING": { // popup → Keys → Claude Code on this Mac → Test
-          try { const r = await cliSend({ type: "ping" }); sendResponse(r && r.ok ? { ok: true, claude: r.claude || "", bin: r.bin || "" } : { ok: false, error: (r && r.error) || "no reply from the bridge" }); }
+          try { const r = await cliSend({ type: "ping" }); sendResponse(r && r.ok ? { ok: true, claude: r.claude || "", bin: r.bin || "", version: r.version || "" } : { ok: false, error: (r && r.error) || "no reply from the bridge" }); }
           catch (e) { sendResponse({ ok: false, error: String((e && e.message) || e) }); }
           break;
         }
@@ -3548,6 +3695,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         case "TIPS_SHEET": sendResponse(await tipsSheet(msg)); break;
         case "TIPS_SNAP": sendResponse(await tipsSnap(msg, sender)); break;
         case "CLIP_TIPS": sendResponse(await clipTips(msg)); break;
+        case "SKILL_CALL": sendResponse(await skillCall(msg)); break;
         case "TIPS_CACHED": sendResponse(await tipsCached(msg)); break;
         case "COMMUNITY_CHECK": await openCommunityCheck(); sendResponse({ ok: true }); break; // the pane's "yes" and the popup switch
         case "COMMUNITY_REPORT": { // a learner flags shared tips as wrong: tell the service, drop the local copy so Explain again asks the model
@@ -3560,7 +3708,8 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         }
         case "FACES": try { sendResponse(await faces(msg)); } catch (e2) { sendResponse({ ok: false, error: String((e2 && e2.message) || e2) }); } break;
         case "SNAP_VIA_CAPTURE": try { sendResponse(await snapViaCapture(sender && sender.tab)); } catch (e2) { sendResponse({ ok: false, error: String((e2 && e2.message) || e2) }); } break; // the page asks for the screen route (protected video draws black)
-        case "SCENE_FRAME": try { sendResponse(await sceneFrame(msg, sender)); } catch (e2) { sendResponse({ ok: false, error: String((e2 && e2.message) || e2) }); } break;
+        case "OPEN_KEYS": sendResponse(await openKeys(sender && sender.tab)); break;
+        case "CAPTURE_PERM": sendResponse(await capturePerm(!!msg.open)); break;
         case "SCENE_FRAMES": try { sendResponse(await sceneFrames(msg)); } catch (e2) { sendResponse({ ok: false, error: String((e2 && e2.message) || e2) }); } break;
         case "STORY_RECAP": try { sendResponse(await storyRecap(msg)); } catch (e2) { sendResponse({ ok: false, error: String((e2 && e2.message) || e2) }); } break;
         case "DOSSIER": { // the board asks once per video, before any explanation

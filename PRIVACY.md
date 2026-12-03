@@ -1,6 +1,6 @@
  # SubVibe — Privacy Policy
 
-_Last updated: 6 October 2026_
+_Last updated: 15 November 2026_
 
 SubVibe is a browser extension that overlays AI‑generated subtitles (translated or
 same‑language) on streaming video, and can optionally speak the translation (Dub Mode).
@@ -55,7 +55,17 @@ to the provider you selected, authenticated with **your** API key:
 - **Captured audio during Live Translate**, only while you have pressed Start: the current
   tab’s audio (or, if you pick one, an input device) streams to Google’s Gemini Live API with
   your key to produce translated speech and captions. Nothing is recorded or stored; the
-  stream ends the moment you press Stop or close the tab.
+  stream ends the moment you press Stop or close the tab. With “Tell the interpreter about the
+  video” on (the default), Google also gets, at Start, the video’s title, your kept names and
+  terms and, where the video has captions, up to 40 of its caption lines: one request with your
+  key, sent with `store: false` so Google keeps no copy, to learn the names and terms heard in it.
+
+- **With Claude Code instead of a key** (optional, only after you install its bridge): the same
+  text goes to a small program on your own computer (`~/.subvibe/`), which hands it to the
+  Claude Code CLI you are logged into, and Claude Code sends it to Anthropic under your Claude
+  account. Each call adds one line (model, token counts, time) to `~/.subvibe/bridge.log` on your
+  computer; the text you translate isn't logged, though a failed call's line can quote
+  Claude Code's error message.
 
 This data is processed under the provider’s own API data‑usage policy:
 [OpenAI](https://openai.com/policies/), [Anthropic](https://www.anthropic.com/legal/privacy),
@@ -101,6 +111,10 @@ explains a chunk, the tips are shared back so the next learner gets them for fre
   own Download, Copy or Share action.
 
 ## Permissions, briefly
+The Chrome Web Store edition has only the first, second, **storage**, **offscreen** and
+**tabCapture** entries below, on YouTube, Netflix, Prime Video, ZDF, DW and Udemy. The others
+belong to features that are only in the GitHub edition (see *Two editions* in the README).
+
 - **Host access to the supported video sites** — to read the video’s caption track and draw
   the overlay.
 - **api.openai.com / api.anthropic.com / generativelanguage.googleapis.com** — to send text
@@ -112,6 +126,20 @@ explains a chunk, the tips are shared back so the next learner gets them for fre
   Translate capture.
 - **tabCapture** — reads the current tab’s audio for Live Translate, only after you press
   Start, and never in the background.
+- **nativeMessaging** — talks to the optional Claude Code bridge, if you installed it. Without
+  it, this permission does nothing.
+- **Screenshots of any site (optional, asked only when you press "Allow screenshots")** — lets
+  *Frame + this chunk* screenshot the tab on Netflix and other protected players. Chrome names it
+  "Read and change all your data on all websites". The browser grants exactly that, but SubVibe
+  uses it only to take a screenshot when you press one of its buttons or shortcuts, and never
+  fetches local-network addresses with it. You can take it back on the same page.
+- **Skills from clips (only when you press Make a skill)** — the clip's subtitle lines and a
+  few still frames from your recording go to the AI provider you chose (or to Claude Code on
+  your computer) to write the skill. The skill is kept in the browser's storage and in the .zip
+  you download; nothing is shared.
+- **Update check (copies installed from GitHub only)** — once a day the popup asks GitHub's
+  public releases page whether a newer SubVibe is out. Nothing about you is sent beyond what any
+  web request carries (your IP address). Store installs don't do this; the store updates them.
 
 ## Contact
 Questions or requests: support@nimanou.com

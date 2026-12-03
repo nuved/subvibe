@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>SubVibe: allow screenshots</title>
+  <link rel="stylesheet" href="styles/tokens.css" />
+  <link rel="stylesheet" href="styles/components.css" />
+  <style>
+    body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.6 var(--ui); -webkit-font-smoothing: antialiased; }
+    main { max-width: 520px; margin: 0 auto; padding: 56px 24px 80px; }
+    h1 { font-family: var(--display); font-weight: 800; font-size: 24px; margin: 0 0 10px; }
+    p { color: var(--ink-2); margin: 0 0 12px; }
+    .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin: 20px 0 8px; }
+    #out { min-height: 24px; font-weight: 600; }
+    #out.ok { color: var(--green-600); }
+    #out.err { color: var(--red-600); }
+    .alt { font-size: 13.5px; color: var(--muted); margin-top: 26px; }
+    kbd { font: 600 12px var(--ui); background: var(--surface); border: 1px solid var(--border); border-radius: 5px; padding: 1px 6px; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Let SubVibe take screenshots of videos</h1>
+    <p>On Netflix, Prime Video and other protected players the video can't be copied as a picture, so <b>Frame + this chunk</b> takes a screenshot of the tab instead. Chrome only allows that after you say yes.</p>
+    <p>Chrome's question reads "Read and change all your data on all websites", because that's the only wording it has for screenshot access. SubVibe takes a screenshot only when you press one of its buttons or shortcuts.</p>
+    <div class="row">
+      <button class="btn-primary" id="ask" type="button">Allow screenshots</button>
+      <button class="btn-secondary" id="drop" type="button" hidden>Take it back</button>
+    </div>
+    <p id="out" role="status"></p>
+    <p class="alt">Rather not? Press <kbd>⌥⇧F</kbd> (Alt+Shift+F) on the video instead. A keyboard shortcut lets SubVibe screenshot that one tab until you leave the page, with no question asked.</p>
+  </main>
+  <script src="capture-permission.js"></script>
+</body>
+</html>

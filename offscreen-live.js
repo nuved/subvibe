@@ -62,14 +62,14 @@ async function liveStart(msg) {
   lvState(true, null, "Capture page ready…"); // proves LIVE_START arrived
   const geminiKey = msg.key || (await chrome.storage.local.get("geminiKey")).geminiKey;
   if (!geminiKey) { lvStarting = false; lvState(false, "No Gemini API key saved — add it in the popup's API keys."); return; }
-  // The API id carries a -preview suffix (ai.google.dev/gemini-api/docs/models/
-  // gemini-3.5-live-translate-preview) — the suffixless form we shipped first is
-  // REJECTED at setup (the server closes the socket, which looked like an
-  // endless "reconnecting…"). Heal any stale stored value here.
-  const model = (!msg.model || msg.model === "gemini-3.5-live-translate") ? "gemini-3.5-live-translate-preview" : msg.model;
-  lvIsTranslate = /live-translate/.test(model);
+  // Gemini 4 Live Translate by default; ids SubVibe stored before (3.5 preview, and the
+  // suffixless 3.5 id Google rejects at setup) move up to it. shared/livemodel.js.
+  const model = SV_LIVEMODEL.resolve(msg.model);
+  lvIsTranslate = SV_LIVEMODEL.isTranslate(model);
   lvChunksN = 0; lvIntsN = 0;
   lvCfg = { deviceId: msg.deviceId, target: msg.target || "English", targetCode: msg.targetCode || "en", model, key: geminiKey, sysAsContent: false,
+    // What the video is and which names and terms to keep (built by the background, shared/livemodel.js).
+    instruction: String(msg.instruction || "").slice(0, 2000),
     // Passthrough only applies to tab capture (Chrome mutes a captured tab
     // until someone routes it back out); a mic passthrough would just echo.
     passVol: msg.streamId && typeof msg.origVol === "number" ? msg.origVol : 0 };
@@ -133,29 +133,32 @@ function connectLive() {
       // Translate models have their OWN contract (ai.google.dev live-translate
       // guide): translationConfig with a BCP-47 target inside generationConfig,
       // transcription flags ALSO inside generationConfig (top-level placement
-      // left outputAudioTranscription ignored — the "spoke 0" symptom), and NO
-      // systemInstruction — text input isn't supported for translation at all.
+      // left outputAudioTranscription ignored — the "spoke 0" symptom). Text
+      // input isn't supported for translation; the one text it takes is the
+      // setup's systemInstruction, on Gemini 4 only (added below).
       // Wire placement per Google's own SDK converters (js-genai
       // _live_converters.ts): translationConfig sits INSIDE generationConfig,
       // the transcription flags sit at setup TOP LEVEL — the docs page shows
       // the SDK's flattened config, which hides this split (server 1007
       // "Unknown name inputAudioTranscription at setup.generation_config"
       // taught us the hard way).
-      lvWs.send(JSON.stringify({
-        setup: {
-          model: "models/" + lvCfg.model,
-          generationConfig: {
-            responseModalities: ["AUDIO"],
-            // echo=false is the documented default: input ALREADY in the target
-            // language gets silence, not a parrot. echo=true re-speaks the whole
-            // video whenever target == video language (with the "en" default
-            // target that meant an English video re-narrated in English).
-            translationConfig: { targetLanguageCode: lvCfg.targetCode, echoTargetLanguage: false },
-          },
-          inputAudioTranscription: {},
-          outputAudioTranscription: {},
+      const setup = {
+        model: "models/" + lvCfg.model,
+        generationConfig: {
+          responseModalities: ["AUDIO"],
+          // echo=false is the documented default: input ALREADY in the target
+          // language gets silence, not a parrot. echo=true re-speaks the whole
+          // video whenever target == video language (with the "en" default
+          // target that meant an English video re-narrated in English).
+          translationConfig: { targetLanguageCode: lvCfg.targetCode, echoTargetLanguage: false },
         },
-      }));
+        inputAudioTranscription: {},
+        outputAudioTranscription: {},
+      };
+      // Gemini 4 Live Translate reads a note at setup (glossary, names, register); the WebSocket
+      // form is a Content object. Sent only to a model documented to take it.
+      if (lvCfg.instruction && SV_LIVEMODEL.takesInstruction(lvCfg.model)) setup.systemInstruction = { parts: [{ text: lvCfg.instruction }] };
+      lvWs.send(JSON.stringify({ setup }));
       return;
     }
     // The reference documents systemInstruction as a STRING; some servers want
@@ -270,6 +273,26 @@ function connectLive() {
     // shape; after that, STOP EARLY and hand over the server's own words —
     // endless reconnects with a doomed setup only hide the cause.
     if (!lvStats) {
+      // A key or region that Gemini 4 Live Translate isn't open to yet gets the 3.5 preview,
+      // once, before anything is called a failure. A bad key fails there too and is named below.
+      // A close with no word from Google (1006: network, shields) first retries the same model.
+      const heard = (e && e.code && e.code !== 1006) || lvRetries >= 1;
+      // First suspect: the note. A setup refused with one is tried again without it, same model.
+      // (A close that names the key, billing, quota or an unknown model is not about the note.)
+      if (heard && lvCfg.instruction && SV_LIVEMODEL.takesInstruction(lvCfg.model) && !/api.?key|permission|billing|quota|is not found/i.test(String((e && e.reason) || ""))) {
+        lvCfg.instruction = "";
+        try { const p = chrome.runtime.sendMessage({ type: "LIVE_NOTE_DROPPED" }); if (p && p.catch) p.catch(() => {}); } catch (e) {}
+        lvState(true, null, "Google didn't take the note about the video (" + why + "): starting without it…");
+        setTimeout(() => { if (lvRunning) connectLive(); }, 300);
+        return;
+      }
+      const older = SV_LIVEMODEL.fallbackOf(lvCfg.model);
+      if (older && heard) {
+        lvCfg.model = older;
+        lvState(true, null, "Gemini 4 Live Translate didn't open (" + why + "): trying 3.5…");
+        setTimeout(() => { if (lvRunning) connectLive(); }, 300);
+        return;
+      }
       if (!lvCfg.sysAsContent) lvCfg.sysAsContent = true;
       else if (lvRetries >= 2) { lvState(false, "Google closed the session during setup (" + why + "). Likely the model id or the API key. Stopped."); liveStop(); return; }
     }

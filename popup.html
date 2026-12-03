@@ -20,6 +20,8 @@
     /* Beats class-set display (e.g. .lnlvls{display:flex}) so hidden always wins —
        without this, [hidden] elements with a display class render as EMPTY UI. */
     [hidden] { display: none !important; }
+    /* The store package (html.ed-store, set by popup.js from shared/edition.js) shows none of the extras. */
+    html.ed-store [data-extra] { display: none !important; }
     /* Chrome sizes the popup window from the <html> element's preferred width AT
        LOAD. Before, only body had a width (340px) and html was unconstrained, so
        any runtime-injected content wider than 340px let html expand toward
@@ -246,6 +248,10 @@
     .lbl a { color: var(--accent); font-weight: 500; font-size: 11px; text-decoration: none; }
     .lbl a:hover { text-decoration: underline; }
     .hint { color: var(--muted); font-weight: 400; font-size: 11px; }
+    .setuplink { display: block; margin-top: 8px; text-align: center; font-size: 12px; color: var(--muted); }
+    .livenote { margin-top: 6px; font-size: 11px; color: var(--muted); }
+    .livenote > summary { cursor: pointer; }
+    .livenote > p { margin: 4px 0 0; line-height: 1.45; color: var(--ink, inherit); overflow-wrap: anywhere; }
     /* "?" help dot: a soft filled disc, warms to the accent on hover/focus; the
        text shows in .svtip below (popup.js), not the OS tooltip. */
     .info { display: inline-grid; place-items: center; width: 18px; height: 18px; margin-left: 6px; flex: none;
@@ -279,10 +285,14 @@
     .btn:hover { background: var(--accent2); }
     .btn.ghost { background: var(--panel2); color: var(--text2); border: 1px solid var(--border); }
     .btn.ghost:hover { background: var(--hover); }
+    #claudeModelRow .segopt.nokey { opacity: .45; text-decoration: line-through; text-decoration-thickness: 1px; }
     #keyStatus, #anthropicKeyStatus, #geminiKeyStatus, #cliBridgeStatus, #tmdbKeyStatus { font-size: 11px; margin-top: 6px; min-height: 14px; color: var(--muted); }
     #keyStatus.ok, #anthropicKeyStatus.ok, #geminiKeyStatus.ok, #cliBridgeStatus.ok, #tmdbKeyStatus.ok { color: var(--green); }
     #keyStatus.err, #anthropicKeyStatus.err, #geminiKeyStatus.err, #cliBridgeStatus.err, #tmdbKeyStatus.err { color: var(--red); }
     #keyStatus.warn, #anthropicKeyStatus.warn, #geminiKeyStatus.warn, #cliBridgeStatus.warn, #tmdbKeyStatus.warn { color: var(--amber); }
+    .clisteps { margin: 6px 0 6px; padding-left: 18px; font-size: 11.5px; line-height: 1.5; color: var(--ink-2); }
+    .clisteps a { color: var(--coral-600); font-weight: 600; }
+    .clisteps code { font: 11px var(--mono); background: var(--surface-2); padding: 0 4px; border-radius: 4px; }
     .clicmd { flex: 1; min-width: 0; font: 11px/1.4 var(--mono); background: var(--surface-2); color: var(--ink); padding: 7px 9px; border-radius: 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; user-select: all; }
 
     /* API keys panel: per-provider row with status dot */
@@ -547,6 +557,9 @@
       color: rgba(139, 149, 166, .45); font-size: 10px; letter-spacing: .3px; }
     .memclose { position: absolute; top: 8px; right: 11px; background: transparent; color: rgba(255,255,255,.55); font-size: 20px; line-height: 1; }
     .memclose:hover { color: #fff; }
+    .updnote { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; margin: 0 0 10px; padding: 8px 10px; border-radius: var(--r-sm); background: var(--coral-100); color: var(--ink); font-size: 12px; line-height: 1.4; }
+    .updnote a { color: var(--coral-600); font-weight: 600; }
+    .updnote .updx { margin-left: auto; border: 0; background: transparent; color: var(--muted); font-size: 15px; line-height: 1; cursor: pointer; padding: 0 2px; }
   </style>
 </head>
 <body>
@@ -565,6 +578,12 @@
       <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.01a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
     </button>
   </header>
+  <!-- A newer SubVibe on GitHub (unpacked installs only) or an older Claude Code bridge: shared/update.js -->
+  <div class="updnote" id="updNote" hidden>
+    <span id="updText"></span>
+    <a id="updLink" href="#" target="_blank" rel="noopener"></a>
+    <button type="button" class="updx" id="updClose" title="Hide until the next version">×</button>
+  </div>
 
   <section class="hero">
     <div class="livecard card">
@@ -572,6 +591,7 @@
         <div class="check-row"><span class="ok">✓</span> Free styled captions — active</div>
         <div class="check-row" id="setupKeyLine"><span class="todo">○</span> Translation &amp; Live — need an API key</div>
         <button class="btn-primary" id="finishSetup" style="width:100%; margin-top:8px;">Finish setup (2 min)</button>
+        <a href="welcome.html" class="openWelcome setuplink">Or let the setup guide walk you through it →</a>
       </div>
       <button class="livebtn" id="liveBtn">▶ Start Live Translate</button>
       <p class="liveperm" id="livePerm">🔒 Capturing this tab's audio safely — no microphone access required.</p>
@@ -602,7 +622,16 @@
             <option value="5">5 s</option>
           </select>
         </div>
+        <div class="row liverow">
+          <label class="switch"><input type="checkbox" id="liveBrief" /><span class="slider"></span></label>
+          <label for="liveBrief">Tell the interpreter about the video</label>
+          <span class="info" title="Before Live starts, the translator is told the video's title, your kept names and terms, and, where the video has captions, the names and terms heard in it, so they come out right. Reading the captions is one small request on your Gemini key (about $0.001 a video, shown in Activity). Needs Gemini 4 Live Translate.">i</span>
+        </div>
         <div id="liveStatus" class="hint" style="min-height:13px;"></div>
+        <details id="liveNote" class="livenote" hidden>
+          <summary>What the interpreter was told</summary>
+          <p id="liveNoteText"></p>
+        </details>
       </details>
     </div>
   </section>
@@ -610,7 +639,7 @@
   <nav class="tabs" id="tabBar">
     <button class="tab on" data-tab="translate">Subtitles</button>
     <button class="tab" data-tab="style">Style</button>
-    <button class="tab" data-tab="learn">Learn</button>
+    <button class="tab" data-tab="learn" data-extra="learn">Learn</button>
   </nav>
 
   <div class="pane" data-pane="translate">
@@ -637,7 +666,7 @@
       <select id="translationProvider" style="flex:1;">
         <option value="openai">OpenAI GPT-4o-mini (cheapest)</option>
         <option value="claude">Claude (Anthropic API key)</option>
-        <option value="claude-cli">Claude Code on this Mac (your subscription)</option>
+        <option value="claude-cli">Claude Code (your Claude subscription)</option>
       </select>
     </div>
     <div id="translationProviderWarn" class="selwarn" hidden></div>
@@ -832,12 +861,12 @@
         <label class="switch"><input type="checkbox" id="karaokeHl" /><span class="slider"></span></label>
         <label for="karaokeHl">Highlight spoken words</label>
       </div>
-      <div class="row">
+      <div class="row" data-extra="board">
         <label class="switch"><input type="checkbox" id="storyBoard" /><span class="slider"></span></label>
         <label for="storyBoard" title="Every chunk with its translation beside the video (YouTube's side column, a drawer on other players), tips on ﹖, karaoke, repeat and slower listening">Story board beside the video</label>
         <span class="info" title="Every chunk with its translation beside the video. The × on the board turns this off too">i</span>
       </div>
-      <div class="row">
+      <div class="row" data-extra="board">
         <label for="tipsAhead">Tips ahead</label>
         <select id="tipsAhead" title="How far the board explains chunks before you reach them — one call at a time, cached ones skipped">
           <option value="off">Off — only when I ask</option>
@@ -847,7 +876,7 @@
         </select>
         <span class="info" title="With Claude (API key) each chunk costs about a cent; on the Claude Code bridge it's on your subscription">i</span>
       </div>
-      <div class="row">
+      <div class="row" data-extra="board">
         <label class="switch"><input type="checkbox" id="communityTips" /><span class="slider"></span></label>
         <label for="communityTips" title="Tips another learner already made show up at once and cost nothing; yours are shared back">Share tips with other learners</label>
         <span class="info" title="Only the tips and a fingerprint of the chunk are sent to tips.nimanou.com: no account, no video name, no subtitle text, no history. Shared tips are shown to learners only, never sold or used for anything else.">i</span>
@@ -875,7 +904,7 @@
   </section>
   </div>
 
-  <div class="pane" data-pane="learn" hidden>
+  <div class="pane" data-pane="learn" data-extra="learn" hidden>
   <!-- Learn tab: the arcade picks a game and takes over the pane as
        #gameView while playing; this video's raw word list — the trainer's
        MATERIAL, not its admin — folds underneath. Review, inbox and
@@ -954,6 +983,7 @@
         <button type="button" class="segopt" data-theme-opt="auto"><b>Auto</b><small>follow system</small></button>
       </div>
     </div>
+    <a href="welcome.html" class="openWelcome setuplink" style="text-align:left;">Setup guide: language, keys, where to click →</a>
   </section>
   <!-- API keys — one place for every provider's key. The Dub and Translate tabs
        point here when the key their feature needs is missing. -->
@@ -978,19 +1008,23 @@
         </div>
         <div id="anthropicKeyStatus">Stored only on this device. Applies to newly translated lines — cached lines keep their existing translation.</div>
       </div>
-      <!-- Claude Code on this Mac: no key — the local CLI on the user's own
-           subscription, reached through the native-messaging bridge (bridge/). Shown only
-           in an unpacked (developer) install or where it is already set up: Anthropic's terms
-           (2026-02-20) don't allow offering Free/Pro/Max credentials inside another product. -->
-      <div class="keysection" id="cliBridgeSection">
-        <div class="keyhead"><span class="keyname"><span id="cliBridgeDot" class="keydot"></span>Claude Code on this Mac</span> <a id="cliBridgeHelp" href="https://github.com/nuved/subvibe/tree/main/bridge#readme" target="_blank" rel="noopener">How it works →</a></div>
+      <!-- Claude Code: no key — the user's own Claude subscription through the local CLI,
+           reached by the native-messaging bridge (bridge/). Shown in every install since
+           2026-11-15 (operator's decision; an earlier reading of Anthropic's 2026-02-20 terms
+           had hidden it outside developer installs). Optional: SubVibe works with a key alone. -->
+      <div class="keysection" id="cliBridgeSection" data-extra="bridge">
+        <div class="keyhead"><span class="keyname"><span id="cliBridgeDot" class="keydot"></span>Claude Code</span> <a id="cliBridgeHelp" href="https://github.com/nuved/subvibe/tree/main/bridge#readme" target="_blank" rel="noopener">How it works →</a></div>
         <div class="keyused">used for: translation · Shots · word cards — on your Claude subscription, no key</div>
+        <ol class="clisteps">
+          <li><a href="https://claude.com/claude-code" target="_blank" rel="noopener">Install Claude Code</a>, run <code>claude</code> once and log in.</li>
+          <li id="cliBridgeStep2">Copy this line, paste it into Terminal, press Enter:</li>
+        </ol>
         <div class="keyrow">
-          <code class="clicmd" id="cliBridgeCmd" title="Run once in a terminal, from the SubVibe folder">bash bridge/install.sh …</code>
-          <button class="btn ghost" id="cliBridgeCopy" title="Copy the install command">Copy</button>
+          <code class="clicmd" id="cliBridgeCmd" title="Run once in Terminal">bash bridge/install.sh …</code>
+          <button class="btn ghost" id="cliBridgeCopy" title="Copy the install line">Copy</button>
           <button class="btn ghost" id="cliBridgeTest">Test</button>
         </div>
-        <div id="cliBridgeStatus">Needs Claude Code installed and logged in on this Mac. Run the command once in a terminal from the SubVibe folder, then Test.</div>
+        <div id="cliBridgeStatus">Optional. After the line has run, press Test. macOS and Linux; not on Windows yet.</div>
         <input type="hidden" id="cliBridge" />
       </div>
       <div class="keysection">
@@ -1004,7 +1038,7 @@
       </div>
       <!-- TMDb: optional. Never in KEY_PROVIDERS — an empty optional key must
            not force the Keys panel open. -->
-      <div class="keysection">
+      <div class="keysection" data-extra="board">
         <div class="keyhead"><span class="keyname"><span id="tmdbKeyDot" class="keydot"></span>TMDb</span> <a id="getTmdbKey" href="https://www.themoviedb.org/settings/api" target="_blank" rel="noopener">Get a free key →</a></div>
         <div class="keyused">used for: cast photos, character names and episode info on the story board — optional</div>
         <div class="keyrow">
@@ -1021,7 +1055,7 @@
   <!-- Shot: translated screenshots of the current page. The popup closes itself
        on click so it never covers the picker; the click that opened the popup
        already granted activeTab for this tab. -->
-  <section class="shotrow" id="shotRow">
+  <section class="shotrow" id="shotRow" data-extra="shot">
     <div class="shotrow__ttl">
       <svg viewBox="0 0 24 24"><path d="M4 8V6a2 2 0 0 1 2-2h2"/><path d="M16 4h2a2 2 0 0 1 2 2v2"/><path d="M20 16v2a2 2 0 0 1-2 2h-2"/><path d="M8 20H6a2 2 0 0 1-2-2v-2"/><circle cx="12" cy="12" r="3"/></svg>
       Screenshot this page, then translate
@@ -1047,7 +1081,7 @@
 
   <!-- Clip: record the playing video with subtitles burned in (non-DRM). Starts
        recording on the active tab; a red pill on the page (or ⌥⇧C) stops it. -->
-  <section class="shotrow" id="clipRow">
+  <section class="shotrow" id="clipRow" data-extra="clip">
     <div class="shotrow__ttl">
       <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3.5" fill="currentColor" stroke="none"/></svg>
       Record a clip, with subtitles
@@ -1056,7 +1090,8 @@
     <div class="shotrow__chips" style="grid-template-columns:1fr">
       <button class="shotbtn" id="clipRecord" title="Start recording this video; click the red pill on the page (or ⌥⇧C) to stop"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="6" fill="currentColor" stroke="none"/></svg>Start recording</button>
     </div>
-    <div id="clipNote" style="font-size:11px;line-height:1.4;color:var(--faint);margin-top:2px">Non-DRM video only (YouTube, DW, ZDF, Udemy). Records just the video — no player controls — and works even while Live is on. A red <b>REC</b> pill appears; click it, or press ⌥⇧C, to stop. Add the translated voice in the editor.</div>
+    <div id="clipNote" style="font-size:11px;line-height:1.4;color:var(--faint);margin-top:2px">Records just the video — no player controls — and works even while Live is on. A red <b>REC</b> pill appears; click it, or press ⌥⇧C, to stop. Add the translated voice in the editor.</div>
+    <div id="clipDrm" class="hint" hidden style="font-size:11.5px;line-height:1.45;margin-top:6px;color:var(--amber-600)"><b>Netflix and Prime protect their video.</b> Recording the video itself comes out black here, so SubVibe records an <b>Area</b>: draw a box over the picture, and Chrome asks you to share this tab. Pick it and press Share.</div>
   </section>
 
   <section class="bottombar">
@@ -1082,6 +1117,8 @@
     <div class="memhint">Click anywhere to return</div>
   </div>
 
+  <script src="shared/edition.js"></script>
+  <script src="shared/sites.js"></script>
   <script src="shared/theme.js"></script>
   <script src="shared/quotes.js"></script>
   <script src="shared/title.js"></script>
@@ -1097,6 +1134,8 @@
   <script src="shared/game.js"></script>
   <script src="shared/gameui.js"></script>
   <script src="shared/share.js"></script>
+  <script src="shared/cli.js"></script>
+  <script src="shared/update.js"></script>
   <script src="popup.js"></script>
 </body>
 </html>

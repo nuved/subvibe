@@ -22,6 +22,7 @@
     "nativeMessaging"
   ],
   "externally_connectable": { "matches": ["https://tips.nimanou.com/*"] },
+  "optional_host_permissions": ["<all_urls>"],
   "host_permissions": [
     "https://api.openai.com/*",
     "https://api.anthropic.com/*",
@@ -91,6 +92,7 @@
         "https://*.youtube.com/*"
       ],
       "js": [
+        "shared/edition.js",
         "content/adapters/youtube.js",
         "shared/title.js",
         "shared/presets.js",
@@ -101,6 +103,7 @@
         "shared/cues.js",
         "shared/dossier.js",
         "shared/stylefit.js",
+        "shared/keycheck.js",
         "content/common.js"
       ],
       "css": [
@@ -114,6 +117,7 @@
         "https://*.netflix.com/*"
       ],
       "js": [
+        "shared/edition.js",
         "content/adapters/netflix.js",
         "shared/title.js",
         "shared/presets.js",
@@ -124,6 +128,7 @@
         "shared/cues.js",
         "shared/dossier.js",
         "shared/stylefit.js",
+        "shared/keycheck.js",
         "content/common.js"
       ],
       "css": [
@@ -137,6 +142,7 @@
         "https://*.zdf.de/*"
       ],
       "js": [
+        "shared/edition.js",
         "content/adapters/zdf.js",
         "shared/title.js",
         "shared/presets.js",
@@ -147,6 +153,7 @@
         "shared/cues.js",
         "shared/dossier.js",
         "shared/stylefit.js",
+        "shared/keycheck.js",
         "content/common.js"
       ],
       "css": [
@@ -160,6 +167,7 @@
         "https://*.dw.com/*"
       ],
       "js": [
+        "shared/edition.js",
         "content/adapters/dw.js",
         "shared/title.js",
         "shared/presets.js",
@@ -170,6 +178,7 @@
         "shared/cues.js",
         "shared/dossier.js",
         "shared/stylefit.js",
+        "shared/keycheck.js",
         "content/common.js"
       ],
       "css": [
@@ -184,6 +193,7 @@
         "https://www.primevideo.com/*"
       ],
       "js": [
+        "shared/edition.js",
         "content/adapters/prime.js",
         "shared/title.js",
         "shared/presets.js",
@@ -194,6 +204,7 @@
         "shared/cues.js",
         "shared/dossier.js",
         "shared/stylefit.js",
+        "shared/keycheck.js",
         "content/common.js"
       ],
       "css": [
@@ -207,6 +218,7 @@
         "https://*.udemy.com/*"
       ],
       "js": [
+        "shared/edition.js",
         "content/adapters/udemy.js",
         "shared/title.js",
         "shared/presets.js",
@@ -217,6 +229,7 @@
         "shared/cues.js",
         "shared/dossier.js",
         "shared/stylefit.js",
+        "shared/keycheck.js",
         "content/common.js"
       ],
       "css": [
@@ -233,6 +246,7 @@
         "https://*.twitter.com/*"
       ],
       "js": [
+        "shared/edition.js",
         "content/adapters/x.js",
         "shared/title.js",
         "shared/presets.js",
@@ -243,6 +257,7 @@
         "shared/cues.js",
         "shared/dossier.js",
         "shared/stylefit.js",
+        "shared/keycheck.js",
         "content/common.js"
       ],
       "css": [
@@ -256,6 +271,7 @@
         "https://www.linkedin.com/learning/*"
       ],
       "js": [
+        "shared/edition.js",
         "content/adapters/linkedin.js",
         "shared/title.js",
         "shared/presets.js",
@@ -266,6 +282,7 @@
         "shared/cues.js",
         "shared/dossier.js",
         "shared/stylefit.js",
+        "shared/keycheck.js",
         "content/common.js"
       ],
       "css": [

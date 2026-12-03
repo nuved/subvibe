@@ -11,7 +11,7 @@
     position: "bottom", size: "md", stylePreset: "classic", styleCustom: {}, syncOffset: 0,
     dubEnabled: false, ttsProvider: "openai", dubVoice: "marin", dubGeminiVoice: "Kore",
     dubMultiVoice: false, dubDuckLevel: 0.12, dubPace: 1,
-    liveModel: "gemini-3.5-live-translate-preview", audioDeviceId: "", liveTarget: "fa",
+    liveModel: "gemini-4-live-translate", audioDeviceId: "", liveTarget: "fa",
     debugHud: false, uiTheme: "light", uiTab: "translate",
     keyVerified: true, anthropicKeyVerified: true, geminiKeyVerified: true,
   };

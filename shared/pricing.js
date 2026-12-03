@@ -17,11 +17,15 @@
   // doesn't load shared/voices.js).
   // 2026-10-03: gemini-3.8-flash-tts, $9.00 / 1M audio tokens × 25 tokens/s → $0.0135/min (doubles 2027-01-01).
   const GEMINI_TTS_USD_PER_MIN = 0.0135;
+  // gemini-3.5-flash-lite (Live's briefing): $0.30 / $2.50 per 1M tokens, output counted with
+  // thinking tokens. ai.google.dev/gemini-api/docs/pricing, Standard tier, read 2026-12-03.
+  const GEMINI_LITE_IN = 0.30 / 1e6, GEMINI_LITE_OUT = 2.50 / 1e6;
   const estCost = (c) => {
     if (c && c.kind === "tts") {
       const perMin = c.provider === "gemini" ? GEMINI_TTS_USD_PER_MIN : 0.015; // gpt-4o-mini-tts ≈ $0.015/min too
       return ((c.durMs || 0) / 60000) * perMin;
     }
+    if (c && c.provider === "gemini") return (c.inTok || 0) * GEMINI_LITE_IN + (c.outTok || 0) * GEMINI_LITE_OUT;
     if (c && c.provider === "claude-cli") return 0; // Claude Code bridge: covered by the user's subscription, not metered
     const isClaude = c && c.provider === "claude";
     // Two Claude tiers since the model became selectable; rows without a model
