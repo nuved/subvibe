@@ -243,7 +243,9 @@
     .switch input:checked + .slider { background: var(--accent); }
     .switch input:checked + .slider::before { transform: translateX(16px); }
 
-    section { padding: 12px 16px; border-top: 0; }
+    section { padding: 8px 16px; border-top: 0; }
+    section > details.customize:first-child { margin-top: 0; }
+    .hint:empty, .selwarn:empty { display: none; } /* an empty line takes no room (tools/layout found 43 px of nothing under the Live button) */
     .lbl { display: flex; align-items: baseline; justify-content: space-between; font-weight: 600; margin: 0 0 7px; }
     .lbl a { color: var(--accent); font-weight: 500; font-size: 11px; text-decoration: none; }
     .lbl a:hover { text-decoration: underline; }
@@ -322,7 +324,7 @@
     .chip .fl { font-size: 13px; }
     .chip.primary { border-color: var(--accent); background: var(--accent-soft); }
     .chip .star { color: var(--accent); font-size: 10px; margin: 0 1px; }
-    .chip button { background: transparent; color: var(--muted); font-size: 14px; line-height: 1; padding: 0 3px; }
+    .chip button { background: transparent; color: var(--muted); font-size: 14px; line-height: 1; padding: 0 3px; min-width: 22px; min-height: 22px; }
     .chip button:hover { color: var(--red); }
     .chips:empty::after { content: "No language yet — add one below"; color: var(--muted); font-size: 11px; }
 
@@ -453,7 +455,7 @@
     details.customize > summary .hint { font-weight: 400; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     /* the value hint belongs to the collapsed bar; an open fold shows the controls themselves */
     details.customize[open] > summary .hint { display: none; }
-    .resetstyle { background: transparent; color: var(--muted); font-weight: 600; font-size: 11px; padding: 2px 0; }
+    .resetstyle { background: transparent; color: var(--muted); font-weight: 600; font-size: 11px; padding: 2px 0; min-height: 24px; }
     .resetstyle:hover { color: var(--accent); }
 
     /* sync dock: − / typed delay / + with a reset underneath (− earlier, + later) */
@@ -469,7 +471,7 @@
     .syncval input::-webkit-inner-spin-button, .syncval input::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
     .syncunit { position: absolute; right: 10px; top: 50%; transform: translateY(-50%);
       color: var(--muted); font-size: 11px; pointer-events: none; }
-    .syncreset { display: block; margin: 8px auto 0; background: transparent; color: var(--muted); font-weight: 600; font-size: 11px; }
+    .syncreset { display: block; margin: 6px auto 0; background: transparent; color: var(--muted); font-weight: 600; font-size: 11px; min-height: 24px; }
     .syncreset:hover { color: var(--accent); }
 
     details { border-top: 1px solid var(--divider); }
@@ -608,20 +610,19 @@
       <button class="livebtn" id="liveBtn">▶ Start Live Translate</button>
       <p class="liveperm" id="livePerm">🔒 Capturing this tab's audio safely — no microphone access required.</p>
       <!-- What Live is doing right now, in words, where it can be seen (it used to sit inside the closed fold below). -->
-      <div id="liveStatus" class="hint" style="min-height:13px;"></div>
+      <div id="liveStatus" class="hint"></div>
       <div id="liveNumbers" class="hint livenum" hidden></div>
       <details class="customize" id="liveSettingsFold">
         <summary>Live settings <span class="hint">sound source · timing · note</span></summary>
         <div class="row liverow">
-          <span class="rowlbl">Input device</span>
+          <span class="rowlbl">Sound source</span>
           <select id="liveDevice" style="flex:1;" title="Pick your loopback device (e.g. BlackHole) to hear the tab's audio — shared with the audio-transcription fallback"></select>
-          <span class="info" title="Experimental — hears the audio and speaks the translation a moment behind. Free on Gemini's live tier and works with any site's sound.">i</span>
         </div>
         <div class="row liverow">
-          <label class="rowlbl" for="liveSync">Line up the original</label>
+          <label class="rowlbl" for="liveSync">Original sound</label>
           <select id="liveSync" style="flex:1;" title="The translated voice runs a few seconds behind. The original sound you hear under it waits the same time, so the two match.">
-            <option value="auto">Auto: wait for the voice</option>
-            <option value="off">Off: original on time</option>
+            <option value="auto">Auto: waits for the voice</option>
+            <option value="off">On time: does not wait</option>
             <option value="1">1 s</option>
             <option value="2">2 s</option>
             <option value="3">3 s</option>
@@ -738,7 +739,7 @@
     <div id="filmModeBox">
     <section>
       <details class="customize" id="dubFold">
-        <summary>Film mode <span class="hint">a voice reads each subtitle on time · about $0.80 for a 2-hour film</span></summary>
+        <summary>Film mode <span class="hint">a voice reads the subtitles · about $0.80 per 2 h</span></summary>
       <div class="row" style="margin-top:9px;">
         <label class="switch"><input type="checkbox" id="dubEnabled" /><span class="slider"></span></label>
         <label for="dubEnabled">Speak the subtitles on time</label>
@@ -885,8 +886,8 @@
           <option value="auto">Smart: moves out of the way by itself</option>
           <option value="custom">Where I dragged them</option>
         </select>
-        <span class="info" title="You can also drag each subtitle line on the video — original and translation can sit apart">i</span>
       </div>
+      <div class="hint" style="margin:4px 0 0 67px;">Or drag a line on the video: each line can sit where you put it.</div>
       <div class="row">
         <label class="switch"><input type="checkbox" id="hideNative" /><span class="slider"></span></label>
         <label for="hideNative">Hide the site's own captions</label>
