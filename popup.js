@@ -993,6 +993,17 @@ function liveDisableNoOffscreen() {
   el("livePerm").textContent = "Live Translate needs Chrome — Firefox has no offscreen audio API. Subtitles still work in the Translate tab.";
   const s = el("liveStatus"); s.textContent = ""; s.className = "hint";
 }
+// The button says what the person gets, in their language: a voice. "Start Live Translate" read as one more
+// kind of subtitles (operator, 2026-12-04: "translation is not a good word for voice"). The feature keeps its
+// name, Live Translate, in the line under the button, in the guide and in the store title.
+const liveLangName = () => (state && langMeta(liveTargetCode())[1]) || "your language"; // liveUI can run before the settings are read
+const liveIdleLabel = () => "▶ Hear it in " + liveLangName();
+function liveWordingRefresh() { // after the language changes while nothing runs
+  if (liveNoOffscreen) return; // Firefox: the button and the line say why Live is off
+  const b = el("liveBtn");
+  if (b && !b.classList.contains("live-on") && !b.classList.contains("live-elsewhere")) b.textContent = liveIdleLabel();
+  updateLivePerm();
+}
 function liveUI(running, statusText, isErr) {
   liveRunning = !!running;
   if (el("livePerm")) el("livePerm").hidden = liveRunning; // the reassurance is for before the press
@@ -1005,17 +1016,18 @@ function liveUI(running, statusText, isErr) {
     // ring mid-fill. Constant markup, XSS-safe. Clicking anywhere stops.
     const wasOn = b.querySelector(".livelbl");
     if (!wasOn) {
-      b.innerHTML = '<span class="livedot" aria-hidden="true"></span><span class="livelbl">Live Translating Audio…</span>' +
+      b.innerHTML = '<span class="livedot" aria-hidden="true"></span><span class="livelbl"></span>' +
         '<span class="livegrow"></span>' +
         '<span class="liveidle" id="liveIdle" hidden title="Nothing to translate — auto-stops at 5:00 idle">' +
         '<svg class="idlering" viewBox="0 0 24 24" aria-hidden="true"><circle class="idlering-bg" cx="12" cy="12" r="9"/><circle class="idlering-fg" cx="12" cy="12" r="9"/></svg>' +
         '<span class="idletxt"></span></span>' +
         '<span class="livestop">✕ Stop</span>';
+      b.querySelector(".livelbl").textContent = "Live voice in " + liveLangName(); // the line under it says what it is doing right now ("Speaking Persian. …")
       b.title = ""; // the button says Stop: a tooltip over the lines under it only got in the way
     }
   } else {
     b.classList.remove("live-elsewhere");
-    b.textContent = "▶ Start Live Translate";
+    b.textContent = liveIdleLabel();
     b.title = "";
   }
   if (statusText != null) {
@@ -1057,8 +1069,8 @@ function updateLivePerm() {
   const p = el("livePerm");
   if (!p) return;
   p.textContent = state.audioDeviceId
-    ? "🎙 Using a selected input device — microphone access required."
-    : "🔒 Capturing this tab's audio safely — no microphone access required.";
+    ? "🎙 Live Translate speaks " + liveLangName() + " for the selected input. Microphone access required."
+    : "🔒 Live Translate speaks " + liveLangName() + " over the video. No microphone needed.";
 }
 async function livePopulateDevices() {
   const sel = el("liveDevice");
@@ -1094,7 +1106,7 @@ function subCodeOf(live) {
 function liveLangChanged() {
   if (!liveRunning) return;
   chrome.runtime.sendMessage({ type: "LIVE_END" }); liveIsMine = false;
-  liveStoppedFor = "Now " + langMeta(liveTargetCode())[1] + ". Press Start again.";
+  liveStoppedFor = "Now " + langMeta(liveTargetCode())[1] + ". Press the button again.";
   liveUI(false, liveStoppedFor);
 }
 function followSubtitleLang() {
@@ -1131,6 +1143,7 @@ function showLiveFlag(searching) {
   el("liveLangFlag").innerHTML = flag;
   el("liveLangFlag").hidden = !flag;
   el("liveLangSearch").classList.toggle("hasflag", !!flag);
+  if (!searching) liveWordingRefresh();
 }
 function setLiveTarget(code) {
   const changed = code !== state.liveTarget;
@@ -1198,9 +1211,9 @@ el("liveBtn").addEventListener("click", async () => {
         // only a full tab can show the prompt again (or undo the block via the
         // padlock menu). Open ours and point the user there.
         chrome.tabs.create({ url: chrome.runtime.getURL("mic-permission.html") });
-        liveUI(false, "Microphone blocked — opened a page to grant access. Allow it there, then press Start again.", true);
+        liveUI(false, "Microphone blocked — opened a page to grant access. Allow it there, then press the button again.", true);
       } else {
-        liveUI(false, "Microphone blocked (" + (e.name || e) + "). Allow microphone access for the extension, then press Start again.", true);
+        liveUI(false, "Microphone blocked (" + (e.name || e) + "). Allow microphone access for the extension, then press the button again.", true);
       }
       return;
     }
@@ -1212,7 +1225,7 @@ el("liveBtn").addEventListener("click", async () => {
   // own error path failed too — say so instead of sitting on "Connecting…".
   const sentAt = Date.now();
   setTimeout(() => {
-    if (liveRunning && liveStateAt < sentAt) liveUI(false, "No answer from the capture page in 10s — reload the extension (chrome://extensions ↻), reload this tab, and press Start again.", true);
+    if (liveRunning && liveStateAt < sentAt) liveUI(false, "No answer from the capture page in 10s — reload the extension (chrome://extensions ↻), reload this tab, and press the button again.", true);
   }, 10000);
 });
 chrome.runtime.onMessage.addListener((msg) => {
