@@ -1,0 +1,48 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>No-captions harness — what the overlay says on a video without captions</title>
+<!--
+  Runs the REAL content/common.js on a YouTube-shaped page whose captions never arrive, and reads the one
+  line the overlay says about it (shared/nocaps.js): calm (not the red error colour), right for what the
+  site told us, and said once per video.
+    ?tracks=none     the site's track list is empty   → "This video has no captions." at once, not again at 32 s
+    ?tracks=none&live=1  …and a Google key is saved   → the same line points at Live Translate
+    ?tracks=some     the site lists a track, none on  → a neutral line first, "Captions are off…" after the wait
+    ?tracks=unknown  the track list couldn't be read  → "No captions found…" after the wait
+  Verdict in document.title ("PASS …" / "FAIL …"), details in window.__result. Takes about 40 s per mode.
+    node tools/tests/run-harness.mjs <node_modules with playwright-core> tools/tests/nocaps-harness/harness.html tracks=none
+-->
+<link rel="stylesheet" href="../../../styles/overlay.css">
+<style>
+  body { background: #111; color: #ddd; font: 13px system-ui; margin: 0; padding: 16px; }
+  #player { position: relative; width: 800px; height: 450px; background: #000; }
+  #vid { width: 100%; height: 100%; background: #222; }
+</style>
+</head>
+<body>
+<div id="player"><video id="vid"></video></div>
+<script src="../board-harness/fake-env.js"></script>
+<script>
+  const Q = new URLSearchParams(location.search);
+  window.__mode = Q.get("tracks") || "none";
+  const a = window.__copilotAdapters[0];
+  if (window.__mode === "some") a.getCaptionTracks = async () => [{ languageCode: "en", name: "English", baseUrl: "https://example.invalid/t", kind: "", isDefault: true }];
+  if (window.__mode === "unknown") a.getCaptionTracks = async () => { throw new Error("watch page: no player response"); };
+  chrome.storage.local.set({ storyBoard: false });
+  if (Q.get("live")) chrome.storage.local.set({ geminiKey: "test-key" });
+</script>
+<script src="../../../shared/edition.js"></script>
+<script src="../../../shared/nocaps.js"></script>
+<script src="../../../shared/title.js"></script>
+<script src="../../../shared/presets.js"></script>
+<script src="../../../shared/voices.js"></script>
+<script src="../../../shared/textslice.js"></script>
+<script src="../../../shared/quotes.js"></script>
+<script src="../../../shared/cues.js"></script>
+<script src="../../../shared/dossier.js"></script>
+<script src="../../../content/common.js"></script>
+<script src="driver.js"></script>
+</body>
+</html>

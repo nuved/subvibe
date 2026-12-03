@@ -34,6 +34,7 @@
   const realSend = chrome.runtime.sendMessage;
   chrome.runtime.sendMessage = (msg, cb) => { window.__types.push(msg && msg.type); return realSend(msg, cb); };
 </script>
+<script src="../../../shared/nocaps.js"></script>
 <script src="../../../shared/title.js"></script>
 <script src="../../../shared/presets.js"></script>
 <script src="../../../shared/voices.js"></script>

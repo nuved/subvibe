@@ -138,8 +138,9 @@
   // layers this clip's own changes on top — so a tweak on one video (or live channel)
   // never bleeds onto another. sync defaults to 0 per clip.
   async function getSettings() {
-    const s = await chrome.storage.local.get(["enabled", "translateOn", "targets", "showOriginal", "bigLine", "hideNative", "position", "linePositions", "size", "stylePreset", "styleCustom", "syncOffset", "karaokeHl", "karaokeStyle", "storyBoard", "tipsAhead", "tmdbKey", "audioFallback", "audioDeviceId", "translationProvider", "debugHud", "clipOverrides"]);
-    const { clipOverrides, ...flat } = s;
+    const s = await chrome.storage.local.get(["enabled", "translateOn", "targets", "showOriginal", "bigLine", "hideNative", "position", "linePositions", "size", "stylePreset", "styleCustom", "syncOffset", "karaokeHl", "karaokeStyle", "storyBoard", "tipsAhead", "tmdbKey", "audioFallback", "audioDeviceId", "translationProvider", "debugHud", "clipOverrides", "geminiKey"]);
+    const { clipOverrides, geminiKey, ...flat } = s;
+    liveKeySaved = !!geminiKey; // only whether there is one: tellNoCaptions may point at Live Translate
     const ov = (clipOverrides && clipOverrides[clipBaseId()]) || {};
     const merged = { ...DEFAULTS, ...flat, ...ov };
     if (!svHas("board")) merged.storyBoard = false; // the store package has no story board (shared/edition.js)
@@ -543,7 +544,7 @@
     }
   }
 
-  function setStatus(text, isError) {
+  function setStatus(text, isError, ms) {
     const el = ensureOverlay();
     el.classList.toggle("copilot-error", !!isError);
     const s = el.querySelector(".copilot-subs__status");
@@ -560,7 +561,7 @@
     }
     if (text) {
       // Errors linger long enough to read; normal status fades quickly.
-      setTimeout(() => { if (s.firstChild && s.firstChild.nodeValue === text) s.classList.remove("show"); }, keyFix ? 30000 : isError ? 12000 : 3000);
+      setTimeout(() => { if (s.firstChild && s.firstChild.nodeValue === text) s.classList.remove("show"); }, ms || (keyFix ? 30000 : isError ? 12000 : 3000));
     }
   }
 
@@ -1264,9 +1265,7 @@
       // playback, so give it ~32s total before concluding there are none. This
       // replaces the old single 9s timeout that flashed a false "no subtitles".
       if (++wdTries < 5) { watchdog = setTimeout(checkWatchdog, 6000); return; }
-      if (!maybeOfferAudio(settings)) {
-        setStatus("No subtitles found for this clip. If the player has a CC / subtitles button, turn it ON — otherwise this clip has no subtitle track.", true);
-      }
+      if (!maybeOfferAudio(settings)) tellNoCaptions(video);
     };
     watchdog = setTimeout(checkWatchdog, 8000); // first check at 8s, re-check every 6s up to ~32s
     // YouTube: we can't fetch timedtext ourselves (a token-less request returns an
@@ -1316,7 +1315,30 @@
     }, 2000);
     streamCleanup = () => { clearInterval(poll); clearTimeout(watchdog); clearInterval(upgrade); if (ccNudge) clearInterval(ccNudge); };
     applyHideNative(settings.hideNative);
-    setStatus(`Live mode → ${targets.map(langLabel).join(" · ")}. Turn ON the player's CC / subtitles if you see nothing.`);
+    // The site already said this video has no track: say so now, not after the 32 s wait.
+    if (noCaptionsState(video) === "none") { if (!settings.audioFallback || !settings.audioDeviceId) tellNoCaptions(video); }
+    else setStatus(`Translating into ${targets.map(langLabel).join(" · ")} as captions appear.` + (ccNudge ? "" : " Nothing showing? Turn on CC in the player."));
+  }
+
+  // ─── no captions: one calm line, once per video (wording: shared/nocaps.js) ───
+  var liveKeySaved = false; // set by getSettings (var: getSettings sits above this line)
+  var clipTracks = null;    // how many caption tracks the site listed for this clip; null = not known
+  var noCapsToldFor = "";
+  function noCaptionsState(video) {
+    let textTracks = 0, ccButton = false;
+    try { textTracks = [...((video && video.textTracks) || [])].filter((t) => t.kind === "subtitles" || t.kind === "captions").length; } catch (e) {}
+    // YouTube draws its CC button on every video, with or without captions; its track list decides there.
+    if (video && !(adapter && adapter.site === "youtube")) {
+      let box = video; for (let i = 0; i < 6 && box.parentElement && box.parentElement !== document.body; i++) box = box.parentElement;
+      try { ccButton = [...box.querySelectorAll("button,[role=button]")].some((b) => SV_NOCAPS.namesCaptions((b.getAttribute("aria-label") || "") + " " + (b.getAttribute("title") || ""))); } catch (e) {}
+    }
+    return SV_NOCAPS.state({ tracks: clipTracks, textTracks, ccButton });
+  }
+  function tellNoCaptions(video) {
+    const id = lastCacheBase || clipBaseId();
+    if (noCapsToldFor === id) return; // a restart of the engine on the same video doesn't say it again
+    noCapsToldFor = id;
+    setStatus(SV_NOCAPS.line(noCaptionsState(video), { live: liveKeySaved }), false, 9000);
   }
 
   // ─── cue-list mode: the browser exposes the whole caption track (e.g. ZDF) ────
@@ -4050,6 +4072,7 @@
 
     // Streaming sources: if the browser exposes the full caption track (e.g. ZDF),
     // use it for perfect-sync pre-translation; otherwise scrape on-screen captions.
+    clipTracks = null; // nothing known about this clip's tracks yet
     if (adapter.stream) {
       const cueList = await waitFor(() => getAllCues(video), 3000);
       if (stale()) { dbgSub.stale = "start superseded (waiting for cues)"; return; }
@@ -4075,7 +4098,7 @@
 
     setStatus("Loading captions…");
     let tracks = [];
-    try { tracks = await adapter.getCaptionTracks(videoId); } catch { tracks = []; }
+    try { tracks = await adapter.getCaptionTracks(videoId); clipTracks = tracks.length; } catch { tracks = []; } // a throw leaves "not known"
     // THE await that bit in production: getCaptionTracks is a real network call,
     // and the intercepted caption file routinely lands while it's in flight.
     if (stale()) { dbgSub.stale = "start superseded (during getCaptionTracks)"; return; }
@@ -4094,7 +4117,7 @@
         // Turn ON the player's CC: that makes YouTube fetch its real caption file
         // (with the token), which we intercept and upgrade to perfect-sync with
         // pre-translation. Until then, scrape the on-screen captions line by line.
-        setStatus("Turn ON the player's CC (subtitles) — then I'll pre-translate the whole track in sync.", true);
+        setStatus("Looking for this video's captions…");
         if (liveMode) { dbgSub.adopt = "scrape suppressed (live voice active)"; return; }
         dbgSub.adopt = "scrape (direct download empty) at start #" + dbgSub.starts;
         await startStream(settings, video, gen);
@@ -4102,9 +4125,8 @@
       }
       if (liveMode) return; // live transcript lines already cover the no-captions case
       if (!maybeOfferAudio(settings)) {
-        setStatus(originalTrack
-          ? "The caption file couldn't be downloaded for this video."
-          : "No caption track on this video.", true);
+        if (originalTrack) setStatus("The caption file couldn't be downloaded for this video.", true);
+        else tellNoCaptions(video);
       }
       return;
     }

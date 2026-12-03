@@ -93,6 +93,7 @@
       ],
       "js": [
         "shared/edition.js",
+        "shared/nocaps.js",
         "content/adapters/youtube.js",
         "shared/title.js",
         "shared/presets.js",
@@ -118,6 +119,7 @@
       ],
       "js": [
         "shared/edition.js",
+        "shared/nocaps.js",
         "content/adapters/netflix.js",
         "shared/title.js",
         "shared/presets.js",
@@ -143,6 +145,7 @@
       ],
       "js": [
         "shared/edition.js",
+        "shared/nocaps.js",
         "content/adapters/zdf.js",
         "shared/title.js",
         "shared/presets.js",
@@ -168,6 +171,7 @@
       ],
       "js": [
         "shared/edition.js",
+        "shared/nocaps.js",
         "content/adapters/dw.js",
         "shared/title.js",
         "shared/presets.js",
@@ -194,6 +198,7 @@
       ],
       "js": [
         "shared/edition.js",
+        "shared/nocaps.js",
         "content/adapters/prime.js",
         "shared/title.js",
         "shared/presets.js",
@@ -219,6 +224,7 @@
       ],
       "js": [
         "shared/edition.js",
+        "shared/nocaps.js",
         "content/adapters/udemy.js",
         "shared/title.js",
         "shared/presets.js",
@@ -247,6 +253,7 @@
       ],
       "js": [
         "shared/edition.js",
+        "shared/nocaps.js",
         "content/adapters/x.js",
         "shared/title.js",
         "shared/presets.js",
@@ -272,6 +279,7 @@
       ],
       "js": [
         "shared/edition.js",
+        "shared/nocaps.js",
         "content/adapters/linkedin.js",
         "shared/title.js",
         "shared/presets.js",

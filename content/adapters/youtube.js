@@ -103,10 +103,12 @@
         credentials: "include",
       });
       const html = await res.text();
+      // An unreadable page throws (the caller treats it as "not known"); only a page that was
+      // read and lists no track returns [], which the overlay reports as "no captions".
       const jsonStr = extractJsonAfter(html, "ytInitialPlayerResponse");
-      if (!jsonStr) return [];
-      let pr;
-      try { pr = JSON.parse(jsonStr); } catch { return []; }
+      if (!jsonStr) throw new Error("watch page: no player response");
+      const pr = JSON.parse(jsonStr);
+      if (!pr || !pr.videoDetails) throw new Error("watch page: no video in the player response");
       const r = pr?.captions?.playerCaptionsTracklistRenderer;
       const list = r?.captionTracks || [];
       // The list is ALPHABETICAL on multi-track uploads — index 0 is an arbitrary
