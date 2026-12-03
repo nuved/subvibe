@@ -39,8 +39,8 @@ It loads the package in Playwright's Chromium, seeds `chrome.storage.local`
 through the service worker (Persian, three keys with a passed `keyChecks`
 entry, Claude + Sonnet 5.5), captures `shots/raw-<tab>.png` and composes
 `store-<tab>-1280x800.png`. live = Live running with its settings open
-(light theme); subtitles = the default load; style = the dark theme (`uiTheme`) with Look
-open. Each capture ends above the popup's "Supported platforms" list (no site
+(light theme); subtitles = the default load; style = the dark theme (`uiTheme`) with Word
+highlight open (not Look: two looks carry the names of video sites). Each capture ends above the popup's "Supported platforms" list (no site
 names in store images).
 
 Sharpness: the popup is drawn by the browser at 1.25× (575 px wide) and

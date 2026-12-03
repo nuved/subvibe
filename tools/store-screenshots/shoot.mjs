@@ -10,7 +10,7 @@ const here = path.dirname(fileURLToPath(import.meta.url)), shots = path.join(her
 // size itself, and compose.html shows the capture pixel for pixel. (A shrunken 2× capture was soft; operator, 2026-12-04.)
 const SCALE = 1.25, W = 460;
 // tab → how much of the popup shows (CSS px from its top; ends on a clean edge, above the list of site names).
-const CUT = { live: 530, subtitles: 592, style: 590 };
+const CUT = { live: 530, subtitles: 592, style: 556 };
 const prof = fs.mkdtempSync(path.join(os.tmpdir(), "sv-shoot-"));
 const ctx = await chromium.launchPersistentContext(prof, { channel: "chromium", headless: true, args: ["--disable-extensions-except=" + path.resolve(ext), "--load-extension=" + path.resolve(ext)], viewport: { width: W, height: 620 }, deviceScaleFactor: SCALE });
 const sw = ctx.serviceWorkers()[0] || await ctx.waitForEvent("serviceworker", { timeout: 15000 });
@@ -26,7 +26,8 @@ await snap("subtitles");
 await p.evaluate(() => { liveUI(true, "Speaking Persian. The voice runs 0.5 s behind."); }); await p.click("#liveSettingsFold > summary"); await p.waitForTimeout(800);
 await snap("live");
 await sw.evaluate(() => chrome.storage.local.set({ uiTheme: "dark" })); await p.reload(); await p.waitForTimeout(1500);
-await p.evaluate(() => { selectTab("style"); }); await p.waitForTimeout(300); await p.click("#lookFold > summary"); await p.waitForTimeout(800);
+await p.evaluate(() => { selectTab("style"); }); await p.waitForTimeout(300); await p.click("#hlFold > summary"); await p.waitForTimeout(800); // Word highlight, not Look: two looks are named after video sites, and store images name none
+await p.evaluate(() => { const t = document.querySelector("button.tab").parentElement; scrollTo(0, t.getBoundingClientRect().top + scrollY - 12); }); await p.waitForTimeout(300); // from the tabs down: the colours fit in the picture
 await snap("style");
 await ctx.close();
 // Compose at 1280×800, scale 1: one picture pixel per capture pixel.
