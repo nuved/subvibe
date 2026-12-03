@@ -30,7 +30,8 @@ function world(over = {}) {
     logCall: async (r) => { w.logs.push(r); },
     chrome: {
       storage: { local: { get: async () => w.store } },
-      tabs: { sendMessage: async (id, m) => { assert.equal(m.type, "GET_LIVE_CONTEXT"); if (w.page === "throw") throw new Error("no receiver"); return w.page; }, get: async () => ({ title: "(3) A tab title" }) },
+      tabs: { sendMessage: async (id, m) => { assert.equal(m.type, "GET_LIVE_CONTEXT"); if (w.page === "throw") throw new Error("no receiver"); return w.page; }, get: async () => ({ title: "(3) A tab title" }),
+        onUpdated: { addListener: (fn) => { w.onTabUpdated = fn; } } }, // the block also listens for a tab that moves to another video
     },
   });
   vm.runInContext(bg.slice(a, z) + "\nthis.liveNote = liveNote; this.liveBrief = liveBrief;", ctx);

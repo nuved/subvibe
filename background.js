@@ -64,6 +64,38 @@ const CLAUDE_MODELS = ["claude-sonnet-5-5", "claude-haiku-5-5", "claude-opus-5-5
 // Settings saved before the 5.5 picker carry the older ids: each moves to its family's newest.
 const CLAUDE_MODEL_UPGRADES = { "claude-sonnet-5": "claude-sonnet-5-5", "claude-haiku-4-5": "claude-haiku-5-5", "claude-opus-5": "claude-opus-5-5", "claude-fable-5-1": "claude-fable-5-2" };
 const resolveClaudeModel = (v) => { v = CLAUDE_MODEL_UPGRADES[v] || v; return CLAUDE_MODELS.includes(v) ? v : CLAUDE_MODELS[0]; };
+
+// CLAUDE-THINK-BEGIN
+// "Answer at once, do not think first": translation and the short helpers gain nothing from thinking and pay
+// for it in seconds and tokens. Each Claude model takes a different setting for that, and a wrong one is an
+// HTTP 400 on every request: the operator's key check said "send between_tools instead of disabled"
+// (2026-12-04). Read that day from Anthropic's migration guide; not run against the API here (no sign-in):
+//   Sonnet 5.5               `disabled` is refused; its off switch is {type:"between_tools"}, which only it accepts
+//   Opus 5.5, Fable, Mythos  thinking cannot be turned off (`disabled` is refused): effort "low" keeps it short
+//   Haiku 4.5                does not think unless asked, and did not accept the explicit `disabled`: send nothing
+//   the others               {type:"disabled"} (Haiku 5.5, Sonnet 5, Opus 5 and the 4.x models)
+const claudeThinkingRefused = new Set(); // models that refused our setting during this worker's life
+function claudeQuiet(body) {
+  const m = String(body.model || "");
+  delete body.thinking;
+  if (claudeThinkingRefused.has(m)) return body; // send none: the model then decides by itself
+  if (/^claude-sonnet-5-5/.test(m)) body.thinking = { type: "between_tools" };
+  else if (/^claude-(opus-5-5|fable-|mythos-)/.test(m)) body.output_config = { ...(body.output_config || {}), effort: "low" };
+  else if (!/^claude-haiku-4/.test(m)) body.thinking = { type: "disabled" };
+  return body;
+}
+// Every Messages request goes through here. When a model still refuses the thinking setting (a newer model
+// than this table knows), the request is sent once more without it, so a changed rule costs speed, not the feature.
+async function claudePost(headers, body) {
+  const send = () => fetch(ANTHROPIC_MESSAGES, { method: "POST", headers, body: JSON.stringify(claudeQuiet(body)) });
+  let res = await send();
+  if (res.status === 400 && body.thinking) {
+    let why = ""; try { why = await res.clone().text(); } catch (e) {}
+    if (/thinking/i.test(why)) { claudeThinkingRefused.add(String(body.model || "")); res = await send(); }
+  }
+  return res;
+}
+// CLAUDE-THINK-END
 // max_tokens is REQUIRED on /v1/messages. 16k, not 8k: a 60-cue batch answers
 // with FOUR arrays (t + the condensed dub "d" ≈ two full Persian renditions),
 // and Persian is token-expensive — 8k truncated long music batches, which fell
@@ -767,8 +799,7 @@ async function verifyKey(provider, key, model) {
         try { out.models = ((await lr.json()).data || []).map((m) => m && m.id).filter(Boolean); } catch (e) { out.models = null; }
         const m = String(model || "claude-sonnet-5-5");
         const body = { model: m, max_tokens: 1, messages: [{ role: "user", content: "hi" }] };
-        if (!/haiku/.test(m)) body.thinking = { type: "disabled" }; // same rule as translateChunkClaude
-        const r = await fetch(ANTHROPIC_MESSAGES, { method: "POST", headers: { ...h, "content-type": "application/json" }, body: JSON.stringify(body) });
+        const r = await claudePost({ ...h, "content-type": "application/json" }, body); // the thinking setting this model accepts: claudeQuiet
         out.status = r.status; out.model = m;
         if (r.ok) out.ok = true; else Object.assign(out, SV_KEYCHECK.explain("claude", r.status, await r.text(), m));
       }
@@ -864,19 +895,11 @@ async function translateChunkClaude(lines, source, target, apiKey, context, keep
     messages: [{ role: "user", content: JSON.stringify(userPayload) }],
     output_config: { format: { type: "json_schema", schema: TRANSLATE_SCHEMA.schema } },
   };
-  // Sonnet 5: omitting `thinking` silently turns ADAPTIVE thinking ON — seconds
-  // and output tokens per batch for zero gain on mechanical structured
-  // translation. Haiku 4.5 (older generation): no-thinking is already the
-  // default and the explicit `disabled` type is not accepted there — omit it.
-  if (!/haiku/.test(model)) body.thinking = { type: "disabled" };
+  // No thinking before the answer, in the form this model accepts: claudePost → claudeQuiet.
   let lastStatus = 0, lastBody = "", waitMs = 0;
   for (let attempt = 0; attempt < 3; attempt++) {
     if (attempt) await new Promise((r) => setTimeout(r, waitMs || 500 * attempt)); // rate-limit hint > blind backoff
-    const res = await fetch(ANTHROPIC_MESSAGES, {
-      method: "POST",
-      headers: { "x-api-key": apiKey, "anthropic-version": ANTHROPIC_VERSION, "content-type": "application/json", "anthropic-dangerous-direct-browser-access": "true" },
-      body: JSON.stringify(body),
-    });
+    const res = await claudePost({ "x-api-key": apiKey, "anthropic-version": ANTHROPIC_VERSION, "content-type": "application/json", "anthropic-dangerous-direct-browser-access": "true" }, body);
     waitMs = res.status === 429 ? retryAfterMs(res) : 0;
     const txt = await res.text();
     if (res.ok) {
@@ -2033,7 +2056,6 @@ async function llmJSON(system, userPayload, schema, opts) {
       messages: [{ role: "user", content: imgs.length ? [...imgs.map((i) => ({ type: "image", source: { type: "base64", media_type: i.media_type, data: i.data } })), { type: "text", text: user }] : user }],
     };
     if (schema) body.output_config = { format: { type: "json_schema", schema: schema.schema } };
-    if (!/haiku/.test(model)) body.thinking = { type: "disabled" }; // same rule as translateChunkClaude
   } else {
     url = OPENAI_CHAT;
     headers = { Authorization: "Bearer " + key, "Content-Type": "application/json" };
@@ -2046,7 +2068,7 @@ async function llmJSON(system, userPayload, schema, opts) {
   let lastStatus = 0, lastBody = "", waitMs = 0;
   for (let attempt = 0; attempt < 3; attempt++) {
     if (attempt) await new Promise((r) => setTimeout(r, waitMs || 500 * attempt));
-    const res = await fetch(url, { method: "POST", headers, body: JSON.stringify(provider === "openai" ? openaiBody(body) : body) });
+    const res = provider === "claude" ? await claudePost(headers, body) : await fetch(url, { method: "POST", headers, body: JSON.stringify(openaiBody(body)) });
     waitMs = res.status === 429 ? retryAfterMs(res) : 0;
     const txt = await res.text();
     if (res.ok) {
@@ -2470,16 +2492,8 @@ async function simplifyText(rawText) {
       const r = await cliChat(messages[0].content, messages[1].content, null, model);
       raw = r.content; usage = r.usage;
     } else if (provider === "claude") {
-      const res = await fetch(ANTHROPIC_MESSAGES, {
-        method: "POST",
-        headers: { "x-api-key": key, "anthropic-version": ANTHROPIC_VERSION, "content-type": "application/json", "anthropic-dangerous-direct-browser-access": "true" },
-        body: JSON.stringify({
-          model,
-          max_tokens: 2048,
-          system: messages[0].content,
-          messages: [{ role: "user", content: messages[1].content }],
-        }),
-      });
+      const res = await claudePost({ "x-api-key": key, "anthropic-version": ANTHROPIC_VERSION, "content-type": "application/json", "anthropic-dangerous-direct-browser-access": "true" },
+        { model, max_tokens: 2048, system: messages[0].content, messages: [{ role: "user", content: messages[1].content }] });
       if (!res.ok) { await logCall({ ...meta, ms: Date.now() - started, ok: false, err: "http-" + res.status }); return { ok: false, error: "http-" + res.status }; }
       const data = await res.json();
       const blk = (data.content || []).find((b) => b && b.type === "text");
