@@ -22,7 +22,7 @@ use File::Path qw(make_path);
 use Time::HiRes qw(time);
 
 my $VERSION    = "3";
-my $CLAUDE_BIN = $ENV{SUBVIBE_CLAUDE_BIN} || "__CLAUDE_BIN__";
+my $CLAUDE_BIN = $ENV{SUBVIBE_CLAUDE_BIN} || '__CLAUDE_BIN__'; # single quotes: a path with @ or $ stays a path
 my $HOME       = $ENV{HOME} || (getpwuid($<))[7];
 my $DIR        = "$HOME/.subvibe";
 my $LOG        = "$DIR/bridge.log";
@@ -75,6 +75,9 @@ sub run {
   my ($args, $input, $timeout) = @_;
   make_path($DIR) unless -d $DIR;
   local $ENV{CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC} = "1";
+  # claude may exit before it has read all of a long prompt (an unknown model, with megabytes of
+  # frames queued): the write then fails with EPIPE, handled below, instead of killing this host.
+  local $SIG{PIPE} = "IGNORE";
   my ($in, $out, $err) = (undef, undef, gensym);
   my $pid = eval {
     chdir $DIR;    # no project settings, no MCP config: run from ~/.subvibe
@@ -168,6 +171,12 @@ sub chat {
       && ($r->{err} . " " . $r->{out}) =~ /(invalid|unknown|unsupported|not (found|available|supported)|no access)[^.\n]{0,40}\bmodel|\bmodel\b[^.\n]{0,60}(invalid|unknown|unsupported|not (found|available|supported|exist)|no access)|issue with the selected model|unrecognized_model/i) {
     my @plain = grep { !/^--model=/ } @args;
     $r = run(\@plain, $bytes, $timeout);
+  }
+  # A call that ran out of time is a timeout whatever it had printed by then (with images the
+  # stream already holds events); the extension falls back to a faster model on these words.
+  if ($r->{code} == -1 && ($r->{err} || "") =~ /^timed out/) {
+    logline("chat FAIL timeout model=" . ($model || "default") . " " . $r->{err});
+    return { ok => JSON::PP::false, error => "claude " . $r->{err} };
   }
   if ($r->{code} != 0 && $r->{out} !~ /\S/) {
     logline("chat FAIL exit=$r->{code} model=" . ($model || "default") . " " . oneline($r->{err}, 160));

@@ -86,12 +86,30 @@ const bg = fs.readFileSync(path.join(ROOT, "background.js"), "utf8");
 const src = bg.slice(bg.indexOf("function publicWebUrl("), bg.indexOf("\n}\n", bg.indexOf("function publicWebUrl(")) + 2);
 const publicWebUrl = new Function(src + "; return publicWebUrl;")();
 
+test("a path to claude with @, $ or a quote in it still gives a bridge that compiles and knows the path", () => {
+  const sb = sandbox();
+  const odd = path.join(sb.home, "jane@corp $HOME it's");
+  fs.mkdirSync(odd); fs.copyFileSync(path.join(sb.bin, "claude"), path.join(odd, "claude")); fs.chmodSync(path.join(odd, "claude"), 0o755);
+  fs.rmSync(path.join(sb.bin, "claude"));
+  const r = spawnSync("bash", ["-s", "--", ID], { cwd: sb.cwd, input: fs.readFileSync(path.join(ROOT, "bridge/install.sh")), encoding: "utf8",
+    env: { PATH: odd + ":/usr/bin:/bin", HOME: sb.home, SUBVIBE_RAW: "file://" + sb.raw } });
+  assert.equal(r.status, 0, r.stderr);
+  const host = path.join(sb.home, ".subvibe/subvibe-claude-host.pl");
+  assert.equal(spawnSync("/usr/bin/perl", ["-c", host], { encoding: "utf8" }).status, 0, "the installed host compiles");
+  const body = Buffer.from(JSON.stringify({ type: "ping" })), hdr = Buffer.alloc(4); hdr.writeUInt32LE(body.length);
+  const p = spawnSync("/usr/bin/perl", [host], { input: Buffer.concat([hdr, body]), env: { PATH: "/usr/bin:/bin", HOME: sb.home } });
+  const reply = JSON.parse(p.stdout.subarray(4).toString("utf8"));
+  assert.equal(reply.ok, true, JSON.stringify(reply));
+  assert.equal(reply.bin, path.join(odd, "claude"));
+});
+
 test("FETCH_SUBS fetches public web addresses only", () => {
   for (const ok of ["https://www.youtube.com/api/timedtext?v=x", "http://cdn.example.org/a.vtt", "https://1.2.3.4/s.srt", "https://[2a00:1450::1]/x.vtt"])
     assert.equal(publicWebUrl(ok), true, ok);
   for (const no of ["file:///etc/passwd", "chrome://settings", "data:text/plain,x", "javascript:1", "ftp://a.com/x",
     "http://localhost:8080/", "http://127.0.0.1/", "http://10.0.0.5/", "http://192.168.1.1/admin", "http://172.20.0.1/",
     "http://169.254.169.254/latest/meta-data", "http://[::1]/", "http://[fd00::1]/", "http://[::ffff:127.0.0.1]/", "http://router/",
-    "http://nas.local/", "http://x.internal/", "http://0.0.0.0/", "http://100.64.0.1/", "not a url", ""])
+    "http://nas.local/", "http://x.internal/", "http://0.0.0.0/", "http://100.64.0.1/", "not a url", "",
+    "http://localhost.:8080/admin", "http://printer.local./", "http://foo.internal./", "http://router./"])
     assert.equal(publicWebUrl(no), false, no);
 });

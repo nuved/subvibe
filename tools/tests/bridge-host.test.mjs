@@ -19,6 +19,7 @@ my %a; for (my $i = 0; $i < @ARGV; $i++) { if ($ARGV[$i] =~ /^(--[a-z-]+)=(.*)$/
 if (($a{"--model"} // "") eq "no-such-model") { print STDERR "There's an issue with the selected model (no-such-model).\\n"; exit 1 }
 local $/; my $in = <STDIN>;
 if (($a{"--input-format"} // "") eq "stream-json") { # images: report what arrived, as stream events
+  if ($in =~ /SLEEPIMG/) { $| = 1; print '{"type":"system","subtype":"init"}' . "\n"; sleep 60 }
   my @t = ($in =~ /"type":"(image|text)"/g); my $mt = join ",", ($in =~ m{"media_type":"(image/[a-z]+)"}g);
   print '{"type":"system","subtype":"init"}' . "\n";
   print '{"type":"result","is_error":false,"result":"' . join("+", @t) . " " . $mt . ' out=' . ($a{"--output-format"} // "") . ' verbose=' . (exists $a{"--verbose"} ? 1 : 0) . '","usage":{"input_tokens":1,"output_tokens":1},"modelUsage":{"m":{}}}' . "\n";
@@ -83,6 +84,20 @@ test("empty prompt, unknown type and a bad model name are refused or dropped", a
   assert.equal((await talk({ type: "rm -rf" })).error, "unknown request type");
   const r = await talk({ type: "chat", prompt: "hi", model: "--dangerous; rm" });
   assert.ok(r.envelope.modelUsage.default, "a model that isn't an id never reaches the command line");
+});
+
+test("claude quitting before it has read a long prompt doesn't kill the bridge: the retry still runs", async () => {
+  // The fake exits on the unknown model without reading stdin; 3 MB is far more than a pipe holds.
+  const r = await talk({ type: "chat", prompt: "x".repeat(3_000_000), model: "no-such-model" });
+  assert.ok(r, "the bridge answered (it used to die of SIGPIPE)");
+  assert.equal(r.ok, true, r && r.error);
+  assert.ok(r.envelope.modelUsage.default, "ran again without --model");
+});
+
+test("a call with pictures that runs out of time says timed out, not non-JSON", { timeout: 40000 }, async () => {
+  const px = Buffer.from("fake-jpeg").toString("base64");
+  const r = await talk({ type: "chat", prompt: "SLEEPIMG", maxSeconds: 20, images: [{ media_type: "image/jpeg", data: px }] });
+  assert.equal(r.ok, false); assert.match(r.error, /timed out after 20s/);
 });
 
 test("a call past maxSeconds is killed and reported", { timeout: 40000 }, async () => {

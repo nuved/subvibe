@@ -39,6 +39,10 @@
     const m = model ? " " + model : " this model";
     if (status === 401 || /invalid_api_key|authentication_error|api_key_invalid|api key not valid|incorrect api key/.test(all))
       return { kind: "bad-key", message: `${who} doesn't accept this key: it's mistyped, revoked or expired. Make a new one at ${KEYS[provider] || "the provider's site"}.` };
+    // The provider's own code decides before any word in the message: OpenAI's rate-limit text for
+    // an account without a payment method ends with advice about billing, and is still a rate limit.
+    if (/rate_limit/.test(p.code + " " + p.type) && !/insufficient_quota/.test(all))
+      return { kind: "rate", message: `${who} is limiting how fast this key can go. SubVibe slows down and keeps trying.` };
     if (/insufficient_quota|credit balance|billing|exceeded your current quota|payment/.test(all))
       return { kind: "no-credit", message: `The key works, but the ${who} account has no credit left. Add credit at ${BILLING[provider] || "the provider's billing page"}.` };
     if (/unsupported_country|region|location is not supported|user location/.test(all))

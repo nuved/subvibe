@@ -41,21 +41,39 @@ const say = (p, text, cls) => { const m = card(p).querySelector(".keymsg"); m.te
 async function check(p) {
   const key = card(p).querySelector("input").value.trim();
   if (!key) { say(p, "Paste your key first.", "err"); return; }
+  clearTimeout(unsaved.get(p)); unsaved.delete(p);
   await chrome.storage.local.set({ [PROVIDERS[p].store]: key });
   say(p, "Checking…");
   const r = await chrome.runtime.sendMessage({ type: PROVIDERS[p].msg, apiKey: key }).catch(() => null);
   if (!r) { say(p, "SubVibe's background didn't answer. Reload the extension and try again.", "err"); return; }
   if (r.ok) {
     say(p, PROVIDERS[p].works + " ✓", "ok");
-    // The popup never switches the engine by itself: with only an Anthropic key the default
-    // (OpenAI) would stay selected and nothing would translate.
-    if (p === "claude") { const s = await chrome.storage.local.get(["apiKey", "translationProvider"]); if (!s.apiKey && s.translationProvider !== "claude-cli") await chrome.storage.local.set({ translationProvider: "claude" }); }
+    await pickEngine();
   } else say(p, r.message || "This key didn't work.", "err");
+}
+// Typing saves after 400 ms; leaving the step or closing the guide saves at once, so a key
+// pasted and followed straight by "Continue" or "Close" is neither lost nor missing from the summary.
+const unsaved = new Map(); // provider → pending timer
+const saveNow = async () => {
+  const out = {};
+  for (const [p, t] of unsaved) { clearTimeout(t); out[PROVIDERS[p].store] = card(p).querySelector("input").value.trim(); }
+  unsaved.clear();
+  if (Object.keys(out).length) await chrome.storage.local.set(out);
+  await pickEngine();
+};
+// The popup never switches the engine by itself. If the selected one (OpenAI by default) has no
+// key and the other has, nothing would translate: select the one that has a key.
+async function pickEngine() {
+  const s = await chrome.storage.local.get(["apiKey", "anthropicKey", "translationProvider"]);
+  if (s.translationProvider === "claude-cli") return;
+  const sel = s.translationProvider === "claude" ? "claude" : "openai";
+  if (sel === "openai" && !s.apiKey && s.anthropicKey) await chrome.storage.local.set({ translationProvider: "claude" });
+  if (sel === "claude" && !s.anthropicKey && s.apiKey) await chrome.storage.local.set({ translationProvider: "openai" });
 }
 for (const p of Object.keys(PROVIDERS)) {
   const input = card(p).querySelector("input");
-  let t;
-  input.addEventListener("input", () => { clearTimeout(t); say(p, ""); t = setTimeout(() => chrome.storage.local.set({ [PROVIDERS[p].store]: input.value.trim() }), 400); });
+  input.addEventListener("input", () => { clearTimeout(unsaved.get(p)); say(p, ""); unsaved.set(p, setTimeout(saveNow, 400)); });
+  input.addEventListener("change", saveNow);
   input.addEventListener("keydown", (e) => { if (e.key === "Enter") check(p); });
   card(p).querySelector("button").addEventListener("click", () => check(p));
 }
@@ -66,8 +84,9 @@ async function renderSummary() {
   // A key that failed its last Check is not "set up": none | bad | ok (ok also covers "saved, not checked").
   const state = (p) => { const key = s[PROVIDERS[p].store], c = (s.keyChecks || {})[p]; return !key ? "none" : c && c.tail === key.slice(-4) && !c.ok ? "bad" : "ok"; };
   const NAME = { openai: "OpenAI", claude: "Anthropic", gemini: "Google" };
-  const order = s.translationProvider === "claude" ? ["claude", "openai"] : ["openai", "claude"];
-  const good = order.find((p) => state(p) === "ok"), bad = order.find((p) => state(p) === "bad");
+  // Only the selected engine translates (saveNow → pickEngine has already moved it to a key that exists).
+  const sel = s.translationProvider === "claude" ? "claude" : "openai";
+  const good = state(sel) === "ok" ? sel : "", bad = state(sel) === "bad" ? sel : "";
   const into = `Subtitles translated into ${langName(chosen)}`;
   const rows = [
     [true, "Styled captions in the video's own language (no key needed)"],
@@ -87,14 +106,15 @@ async function renderSummary() {
 }
 $("siteList").replaceChildren(...SV_SITES.inPackage(chrome.runtime.getManifest()).map(([name]) => { const s = document.createElement("span"); s.textContent = name; return s; }));
 
-function goto(n) {
+async function goto(n) {
+  await saveNow();
   for (const s of [1, 2, 3]) $("step" + s).hidden = s !== n;
   document.querySelectorAll(".stepdots i").forEach((d) => d.classList.toggle("on", +d.dataset.dot <= n));
   if (n === 3) renderSummary();
   window.scrollTo(0, 0);
 }
 // A tab opened by the extension can't always window.close() itself; removing the tab always works.
-const closeGuide = () => chrome.tabs.getCurrent((t) => { if (t && t.id != null) chrome.tabs.remove(t.id); else window.close(); });
+const closeGuide = async () => { await saveNow(); chrome.tabs.getCurrent((t) => { if (t && t.id != null) chrome.tabs.remove(t.id); else window.close(); }); };
 $("next1").addEventListener("click", () => { chrome.storage.local.set({ targets: [chosen] }); goto(2); });
 $("next2").addEventListener("click", () => goto(3));
 $("skip2").addEventListener("click", () => goto(3));

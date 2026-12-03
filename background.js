@@ -875,7 +875,7 @@ async function translateChunkClaude(lines, source, target, apiKey, context, keep
 // "claude-cli" = Claude Code on this machine through the native-messaging
 // bridge (bridge/), on the user's own subscription — no key, the bridge's
 // presence is the key.
-const providerOf = (tp) => (tp === "claude" ? "claude" : tp === "claude-cli" ? "claude-cli" : "openai");
+const providerOf = (tp) => (tp === "claude" ? "claude" : tp === "claude-cli" && SV_EDITION.has("bridge") ? "claude-cli" : "openai"); // no bridge in the store edition
 const keyFor = (provider, keys) => (provider === "claude-cli" ? "cli" : provider === "claude" ? (keys && keys.anthropicKey) : (keys && keys.apiKey));
 const modelFor = (provider, claudeModel) => (provider === "openai" ? TRANSLATE_MODEL : resolveClaudeModel(claudeModel));
 function cliSend(msg) {
@@ -1373,7 +1373,7 @@ async function shotStudy(msg) {
   // from. A partial run is saved — some grammar beats a spinner and a word.
   if (!merged.blocks.length) {
     await logCall({ ...meta, ms: Date.now() - started, inTok, outTok, cacheR, cacheW, ok: false, err: lastErr, provider, model });
-    if (/key/i.test(lastErr)) return { ok: false, error: "no-key" };
+    if (/API key yet/.test(lastErr)) return { ok: false, error: "no-key" };
     return { ok: false, error: "failed", detail: lastErr, chunks: total };
   }
   await logCall({ ...meta, ms: Date.now() - started, inTok, outTok, cacheR, cacheW, ok: !failed, err: lastErr, provider, model });
@@ -1745,7 +1745,7 @@ async function clipTips(msg) {
       const r = await explainLine(base, sTxt, msg.lang, { title: msg.title, sample: msg.sample, before: lines[i - 1] ? [norm(lines[i - 1].s)] : [], after: lines[i + 1] ? [norm(lines[i + 1].s)] : [] });
       if (r && r.ok && r.tr) entries.push({ s: sTxt, tr: r.tr, simple: r.simple || "", g: r.g, words: r.words || [], lang: r.lang || "", at: i,
         sentences: Array.isArray(lines[i].sentences) ? lines[i].sentences.map((x) => ({ s: norm(x.s), tr: norm(x.tr) })).filter((x) => x.s) : null });
-    } catch (e) { if (/key/i.test(String((e && e.message) || e))) return { ok: false, error: "no-key" }; }
+    } catch (e) { if (/API key yet/.test(String((e && e.message) || e))) return { ok: false, error: "no-key" }; }
   }
   if (!entries.length) return { ok: false, error: "network" };
   const { targets } = await chrome.storage.local.get("targets");
@@ -1832,7 +1832,7 @@ async function openKeys(tab) {
 function publicWebUrl(u) {
   let x; try { x = new URL(String(u)); } catch (e) { return false; }
   if (x.protocol !== "https:" && x.protocol !== "http:") return false;
-  const h = x.hostname.toLowerCase().replace(/^\[|\]$/g, "");
+  const h = x.hostname.toLowerCase().replace(/^\[|\]$/g, "").replace(/\.$/, ""); // "localhost." is localhost
   if (!h || h === "localhost" || /\.(localhost|local|internal|lan|home|arpa)$/.test(h) || !h.includes(".") && !h.includes(":")) return false;
   const v4 = h.match(/^(\d+)\.(\d+)\.(\d+)\.(\d+)$/);
   if (v4) { const [a, b] = [+v4[1], +v4[2]]; if (a === 10 || a === 127 || a === 0 || a >= 224 || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 100 && b >= 64 && b <= 127)) return false; }
@@ -2823,7 +2823,7 @@ async function shotRetranslate(msg, sender) {
   } catch (e) {
     const m = String((e && e.message) || e);
     await logCall({ ...meta, ms: Date.now() - started, inTok: 0, outTok: 0, ok: false, err: m });
-    if (/key/i.test(m)) return { ok: false, error: "no-key" };
+    if (/API key yet/.test(m)) return { ok: false, error: "no-key" };
     const http = m.match(/\b(4\d\d|5\d\d)\b/);
     return { ok: false, error: http ? "http-" + http[1] : "network", detail: m };
   }
@@ -3131,7 +3131,10 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
               if (!ready) await new Promise((r) => setTimeout(r, 150));
             }
             if (!ready) throw new Error("loaded but never answered the ready ping");
+            // A briefing still being written is named in the popup instead of a bare "Connecting…".
+            const slow = setTimeout(() => chrome.runtime.sendMessage({ type: "LIVE_STATE", running: true, stage: "Reading the video's captions for the interpreter…" }).catch(() => {}), 500);
             note = await noteP;
+            clearTimeout(slow);
             let streamId = null;
             if (msg.wantTab) {
               // Minted HERE, not in the popup: without consumerTabId a stream

@@ -11,6 +11,13 @@ test("OpenAI out of credit is no-credit, not a rate limit, even though it is a 4
   assert.match(K.explain("openai", 429, body).message, /no credit/);
 });
 
+test("a rate limit whose message advises adding a payment method is still a rate limit", () => {
+  const body = JSON.stringify({ error: { message: "Rate limit reached for gpt-4o-mini on tokens per min (TPM): Limit 200000. You can increase your rate limit by adding a payment method to your account at https://platform.openai.com/account/billing.", type: "tokens", code: "rate_limit_exceeded" } });
+  assert.equal(kind("openai", 429, body), "rate");
+  assert.ok(K.transient("rate"));
+  assert.equal(kind("claude", 429, JSON.stringify({ type: "error", error: { type: "rate_limit_error", message: "This request would exceed your organization's rate limit. Check your billing plan." } })), "rate");
+});
+
 test("Anthropic low credit balance (a 400) is no-credit", () => {
   const body = JSON.stringify({ type: "error", error: { type: "invalid_request_error", message: "Your credit balance is too low to access the Anthropic API. Please go to Plans & Billing to upgrade or purchase credits." } });
   assert.equal(kind("claude", 400, body), "no-credit");

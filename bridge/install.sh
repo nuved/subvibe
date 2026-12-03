@@ -91,7 +91,9 @@ head -1 "$SRC" | grep -q '^#!/usr/bin/perl' && grep -q '__CLAUDE_BIN__' "$SRC" &
 
 mkdir -p "$HOST_DIR"
 TMP_HOST="$HOST_FILE.new"
-CLAUDE_BIN="$CLAUDE_BIN" PERLBIN="$PERL" "$PERL" -pe 's{^#!/usr/bin/perl}{#!$ENV{PERLBIN}} if $. == 1; s{__CLAUDE_BIN__}{$ENV{CLAUDE_BIN}}g' "$SRC" > "$TMP_HOST"
+# The path goes into a single-quoted Perl string: its own quotes and backslashes are escaped.
+CLAUDE_BIN="$CLAUDE_BIN" PERLBIN="$PERL" "$PERL" -pe 'BEGIN { ($c = $ENV{CLAUDE_BIN}) =~ s/([\\\x27])/\\$1/g } s{^#!/usr/bin/perl}{#!$ENV{PERLBIN}} if $. == 1; s{__CLAUDE_BIN__}{$c}g' "$SRC" > "$TMP_HOST"
+"$PERL" -c "$TMP_HOST" >/dev/null 2>&1 || { rm -f "$TMP_HOST"; echo "error: the bridge didn't compile with the path to claude ($CLAUDE_BIN); nothing was installed." >&2; exit 1; }
 chmod 755 "$TMP_HOST"
 mv -f "$TMP_HOST" "$HOST_FILE"
 rm -f "$HOST_DIR/subvibe-claude-host.mjs"   # the Node bridge this one replaces

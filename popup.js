@@ -289,7 +289,8 @@ function cliBridgeHint() {
   else if (!cliBridgeFailed) setCliStatus("Optional. After the line has run, press Test. macOS and Linux; not on Windows yet.", "");
 }
 el("cliBridgeCmd").textContent = SV_CLI.installCommand(chrome.runtime.id, chrome.runtime.getManifest().version, false);
-try { chrome.management.getSelf((me) => { if (me && me.installType === "development") el("cliBridgeCmd").textContent = SV_CLI.installCommand(chrome.runtime.id, "", true); }); } catch (e) {}
+// A folder install has the installer on disk; its line only works from that folder, so step 2 says so.
+try { chrome.management.getSelf((me) => { if (me && me.installType === "development") { el("cliBridgeCmd").textContent = SV_CLI.installCommand(chrome.runtime.id, "", true); el("cliBridgeStep2").textContent = "Open Terminal in the SubVibe folder you loaded, paste this line, press Enter:"; } }); } catch (e) {}
 el("cliBridgeCopy").addEventListener("click", async () => {
   try { await navigator.clipboard.writeText(el("cliBridgeCmd").textContent); el("cliBridgeCopy").textContent = "Copied"; setTimeout(() => { el("cliBridgeCopy").textContent = "Copy"; }, 1500); } catch (e) { /* clipboard blocked */ }
 });
@@ -2166,7 +2167,7 @@ async function load() {
   delete state.clipOverrides;
   if (!(state.targets && state.targets.length)) state.targets = ["en"];
   if (!ED.has("board")) state.storyBoard = false;
-  if (!ED.has("bridge") && state.translationProvider === "claude-cli") state.translationProvider = "openai";
+  if (!ED.has("bridge") && state.translationProvider === "claude-cli") { state.translationProvider = "openai"; chrome.storage.local.set({ translationProvider: "openai" }); }
   renderMode();
   el("apiKey").value = state.apiKey || "";
   el("translationProvider").value = ["claude", "claude-cli"].includes(state.translationProvider) ? state.translationProvider : "openai";
@@ -2329,7 +2330,9 @@ function showUpdNote(kind, text, linkText, onLink, href) {
 }
 el("updClose").addEventListener("click", () => {
   const n = el("updNote"); n.hidden = true;
-  chrome.storage.local.set({ updHidden: n.dataset.kind + ":" + (n.dataset.ver || "") });
+  // one marker per kind: hiding the bridge notice must not bring a hidden release notice back
+  if (n.dataset.kind === "bridge") chrome.storage.local.set({ bridgeNoteHidden: chrome.runtime.getManifest().version });
+  else chrome.storage.local.set({ updHidden: n.dataset.kind + ":" + (n.dataset.ver || "") });
 });
 async function checkForUpdate() {
   const U = globalThis.SV_UPDATE; if (!U) return;
@@ -2360,10 +2363,12 @@ async function checkBridgeVersion() {
   }
   bridgeOutdated(v);
 }
+var bridgeNoteHidden = ""; // the SubVibe version whose "bridge out of date" line was closed with ×
+chrome.storage.local.get("bridgeNoteHidden").then((s) => { bridgeNoteHidden = s.bridgeNoteHidden || ""; });
 function bridgeOutdated(v) {
   const U = globalThis.SV_UPDATE; if (!U || !U.hostOutdated(v)) return false;
   setCliStatus("This Claude Code bridge is older than this SubVibe. Run the install command above again, then Test.", "warn");
-  if (el("updNote").hidden || el("updNote").dataset.kind !== "release")
+  if (bridgeNoteHidden !== chrome.runtime.getManifest().version && (el("updNote").hidden || el("updNote").dataset.kind !== "release"))
     showUpdNote("bridge", "The Claude Code bridge on this computer is out of date. Run its install command again.", "Show me", () => { selectTab("keys"); chrome.storage.local.set({ uiTab: "keys" }); el("cliBridgeSection").scrollIntoView({ block: "center" }); });
   return true;
 }
