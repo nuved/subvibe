@@ -47,6 +47,18 @@ Bring your own API key (OpenAI, Anthropic, or Google). Everything runs directly
 from your browser to the provider you choose — no SubVibe servers, no account,
 no tracking. Translated videos are cached on your device, so replays are free.
 
+New in this version
+
+• Live Translate runs on Google's newest Gemini live-translation model, and
+  it is told what the video is about, so it knows the names and the topic
+• A new look: a calm light theme, a dark theme, and Live Translate on top,
+  one click away
+• Word highlight in five colours, with a preview of your subtitles right in
+  the settings
+• A setup guide for language and keys, and a key check that says plainly
+  what is wrong with a key
+• Newer translation models to choose from
+
 Two ways to follow a video
 
 • Live Translate — hear the video in your language as it plays, powered by
@@ -99,7 +111,7 @@ father — that's why they start at 1330.
 2. the second real-footage shot already in the store
 3. store-live-1280x800.png      — Live Translate running, its settings open
 4. store-subtitles-1280x800.png — engine, model, cached-free story
-5. store-style-1280x800.png     — preview, looks, size
+5. store-style-1280x800.png     — preview, looks, size, in the dark theme
    (spares: store-trust-1280x800.jpg, store-hero-1280x800.jpg; store-learn is
    for the full edition only and must not go to the store)
 

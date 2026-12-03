@@ -30,22 +30,26 @@ Serve the repo root: `python3 -m http.server 8642`.
 
 ## 1330.5 re-shoot (2026-12-04): the real popup, pixel for pixel
 
-live, subtitles and style are captured from the store edition itself: unzip
-`./build.sh --store`, load it in Playwright's Chromium (`--load-extension`),
-seed `chrome.storage.local` through the service worker (Persian, three keys
-with a passed `keyChecks` entry, Claude + Sonnet 5.5, light theme), open
-`popup.html` at 460×764 with `deviceScaleFactor: 1`, save `shots/raw-<tab>.png`.
-live = `liveUI(true, "Speaking Persian. The voice runs 0.5 s behind.")` with
-Live settings open; style = `selectTab("style")` with Look open. Compose at
-1280×800, also at scale 1: `compose.html?tab=live&h=736`, `?tab=subtitles&h=650`,
-`?tab=style&h=650`. `h` ends the frame above the popup's "Supported platforms"
-list (no site names in store images).
+live, subtitles and style come from the store edition itself, by one script:
 
-Sharpness: the frame shows the 460 px capture at 460 px, and the result is
-saved as PNG (24-bit, no alpha, which the store accepts), not JPEG. The first
-try shrank a 2× capture to 400 px and saved JPEG: every letter came out soft.
-A capture from the old stub (500 px wide: learn) is scaled in this frame and
-needs a new capture before it is used again.
+    ./build.sh --store && unzip -q -o subvibe-store-v<version>.zip -d <folder>
+    node tools/store-screenshots/shoot.mjs <node_modules with playwright> <folder>
+
+It loads the package in Playwright's Chromium, seeds `chrome.storage.local`
+through the service worker (Persian, three keys with a passed `keyChecks`
+entry, Claude + Sonnet 5.5), captures `shots/raw-<tab>.png` and composes
+`store-<tab>-1280x800.png`. live = Live running with its settings open
+(light theme); subtitles = the default load; style = the dark theme (`uiTheme`) with Look
+open. Each capture ends above the popup's "Supported platforms" list (no site
+names in store images).
+
+Sharpness: the popup is drawn by the browser at 1.25× (575 px wide) and
+compose.html shows that capture pixel for pixel; the result is PNG (24-bit, no
+alpha, which the store accepts). The first try shrank a 2× capture to 400 px
+and saved JPEG: every letter came out soft. The store takes 1280×800 at most,
+so small popup text has few pixels however it is made; the headline carries
+the message. A capture from the old stub (500 px wide: learn) needs a new
+capture before it is used again.
 
 ## Icon
 
