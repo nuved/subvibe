@@ -12,8 +12,12 @@ const LIVE_ALIAS = window.SV_LIVE_ALIAS || {};
 // Coerce a code to one Gemini's live model accepts, or null if it can't voice it.
 const normLiveCode = (code) => (LIVE_CODES.has(code) ? code : (LIVE_CODES.has(LIVE_ALIAS[code]) ? LIVE_ALIAS[code] : null));
 
-const DEFAULTS = { enabled: true, translateOn: true, targets: ["en"], showOriginal: true, bigLine: "orig", hideNative: true, karaokeHl: true, karaokeStyle: "classic", storyBoard: true, tipsAhead: "1", learnLang: "", apiKey: "", translationProvider: "openai", claudeModel: "claude-sonnet-5-5", anthropicKey: "", cliBridgeOk: false, cliBridgeInfo: "", keepNames: true, keepTerms: "", position: "auto", size: "md", stylePreset: "classic", styleCustom: {}, syncOffset: 0, dubEnabled: false, ttsProvider: "openai", geminiKey: "", tmdbKey: "", shotDelay: 0, dubVoice: "marin", dubGeminiVoice: "Kore", dubMultiVoice: false, dubDuckLevel: 0.12, dubPace: 1, liveModel: "gemini-4-live-translate", liveSync: "auto", audioDeviceId: "", liveTarget: "", debugHud: false, uiTheme: "light" };
+const DEFAULTS = { enabled: true, translateOn: true, targets: ["en"], showOriginal: true, bigLine: "orig", hideNative: true, karaokeHl: true, karaokeStyle: "classic", storyBoard: true, tipsAhead: "", learnLang: "", apiKey: "", translationProvider: "openai", claudeModel: "claude-sonnet-5-5", anthropicKey: "", cliBridgeOk: false, cliBridgeInfo: "", keepNames: true, keepTerms: "", position: "auto", size: "md", stylePreset: "classic", styleCustom: {}, syncOffset: 0, dubEnabled: false, ttsProvider: "openai", geminiKey: "", tmdbKey: "", shotDelay: 0, dubVoice: "marin", dubGeminiVoice: "Kore", dubMultiVoice: false, dubDuckLevel: 0.12, dubPace: 1, liveModel: "gemini-4-live-translate", liveSync: "auto", audioDeviceId: "", liveTarget: "", debugHud: false, uiTheme: "light" };
 const el = (id) => document.getElementById(id);
+// The store package offers none of the extras (shared/edition.js): html.ed-store hides every
+// [data-extra] element, and the few places below that would switch one on ask ED first.
+const ED = globalThis.SV_EDITION || { store: false, has: () => true };
+if (ED.store) document.documentElement.classList.add("ed-store");
 // Promise wrapper for chrome.runtime.sendMessage — same shape as learn.js's
 // helper, used by the word-game wiring below (async/await reads cleaner than
 // the callback style the rest of this file uses for its older messages).
@@ -47,17 +51,19 @@ let clipBase = null;
 let clipOverrides = {};
 let clipLoadSeq = 0; // guards loadThisVideo()'s async audioRows() fills against a stale re-run (e.g. Clear cache)
 const CLIP_FIELDS = ["targets", "showOriginal", "position", "size", "syncOffset", "linePositions"];
-// Mirrors manifest.json content_scripts matches — update both together.
+// The sites this package runs on. Only the ones its own manifest lists are shown: the store
+// package's manifest has no X and no LinkedIn Learning (build.sh --store).
+const MANIFEST_SITES = (chrome.runtime.getManifest().content_scripts || []).flatMap((c) => c.matches || []).join(" ");
 const SUPPORTED_SITES = [
-  ["YouTube", /(^|\.)youtube\.com$/],
-  ["Netflix", /(^|\.)netflix\.com$/],
-  ["Prime Video", /(^|\.)(primevideo\.com|amazon\.de)$/],
-  ["ZDF", /(^|\.)zdf\.de$/],
-  ["DW", /(^|\.)dw\.com$/],
-  ["Udemy", /(^|\.)udemy\.com$/],
-  ["X", /(^|\.)(x\.com|twitter\.com)$/],
-  ["LinkedIn Learning", /(^|\.)linkedin\.com$/],
-];
+  ["YouTube", /(^|\.)youtube\.com$/, "youtube.com"],
+  ["Netflix", /(^|\.)netflix\.com$/, "netflix.com"],
+  ["Prime Video", /(^|\.)(primevideo\.com|amazon\.de)$/, "primevideo.com"],
+  ["ZDF", /(^|\.)zdf\.de$/, "zdf.de"],
+  ["DW", /(^|\.)dw\.com$/, "dw.com"],
+  ["Udemy", /(^|\.)udemy\.com$/, "udemy.com"],
+  ["X", /(^|\.)(x\.com|twitter\.com)$/, "//x.com"],
+  ["LinkedIn Learning", /(^|\.)linkedin\.com$/, "linkedin.com"],
+].filter(([, , inManifest]) => MANIFEST_SITES.includes(inManifest));
 async function activeTabHost() {
   const tabs = await chrome.tabs.query({ active: true, currentWindow: true }).catch(() => []);
   // tab.url is exposed only where we hold host permissions — i.e. exactly on supported sites.
@@ -204,6 +210,7 @@ async function initFolds() {
 const TABS = ["translate", "style", "learn", "keys"]; // keys reachable via gear only
 function selectTab(name) {
   if (!TABS.includes(name)) name = "translate"; // heals stored "dub" (old default) or any unknown/absent value
+  if (name === "learn" && !ED.has("learn")) name = "translate";
   for (const b of el("tabBar").children) b.classList.toggle("on", b.dataset.tab === name);
   el("gearBtn").classList.toggle("on", name === "keys");
   for (const p of document.querySelectorAll(".pane")) p.hidden = p.dataset.pane !== name;
@@ -431,8 +438,8 @@ el("verifyTmdb").addEventListener("click", async () => {
 
 // ── Translation + TTS engine selects: options disabled/labeled by key availability ──
 // Base labels are constants so rebuilding never accumulates " — add key" suffixes.
-const TRANSLATION_OPTIONS = [["openai", "OpenAI GPT-4o-mini"], ["claude", "Claude (API key)"], ["claude-cli", "Claude Code (your subscription)"]];
-const TTS_OPTIONS = [["openai", "OpenAI gpt-4o-mini-tts"], ["gemini", "Gemini 2.5 Flash TTS (native Persian voices)"]];
+const TRANSLATION_OPTIONS = [["openai", "OpenAI GPT-4o-mini"], ["claude", "Claude (API key)"], ["claude-cli", "Claude Code (your subscription)"]].filter(([v]) => v !== "claude-cli" || ED.has("bridge"));
+const TTS_OPTIONS = [["openai", "OpenAI gpt-4o-mini-tts"], ["gemini", "Gemini Flash TTS (native Persian voices)"]];
 // Which stored key (input id) each engine option requires, and the two display
 // names used in the missing-key warning ("<engine> selected but no <provider> key…").
 // "claude-cli" has no key: the hidden #cliBridge input holds "ok" once the
@@ -2161,6 +2168,8 @@ async function load() {
   state = { ...DEFAULTS, linePositions: {}, ...g, ...ov };  // effective = defaults ← global ← clip
   delete state.clipOverrides;
   if (!(state.targets && state.targets.length)) state.targets = ["en"];
+  if (!ED.has("board")) state.storyBoard = false;
+  if (!ED.has("bridge") && state.translationProvider === "claude-cli") state.translationProvider = "openai";
   renderMode();
   el("apiKey").value = state.apiKey || "";
   el("translationProvider").value = ["claude", "claude-cli"].includes(state.translationProvider) ? state.translationProvider : "openai";
@@ -2180,7 +2189,7 @@ async function load() {
   el("communityTips").checked = state.communityTips === true; // unanswered counts as no
   el("liveSync").value = ["auto", "off", "1", "2", "3", "4", "5"].includes(String(state.liveSync)) ? String(state.liveSync) : "auto";
   // Claude Code is offered in every install (operator, 2026-11-15); see the note above #cliBridgeSection.
-  el("tipsAhead").value = ["off", "1", "3", "all"].includes(state.tipsAhead) ? state.tipsAhead : "1";
+  el("tipsAhead").value = ["off", "1", "3", "all"].includes(state.tipsAhead) ? state.tipsAhead : (state.translationProvider === "claude-cli" ? "1" : "off"); // not chosen yet: ahead on the bridge (the subscription pays), only when asked on a metered key; same rule as content/common.js
   showShotDelay(state.shotDelay);
   el("position").value = state.position || "bottom";
   el("syncInput").value = (-(state.syncOffset || 0)).toFixed(2);

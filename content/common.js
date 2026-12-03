@@ -16,6 +16,9 @@
 
 (function () {
   "use strict";
+  // Which features this package offers (shared/edition.js, the first script of every entry in
+  // the manifest). The store package leaves the extras out; with no edition file it is all there.
+  const svHas = (f) => !globalThis.SV_EDITION || globalThis.SV_EDITION.has(f);
 
   const DEFAULTS = {
     enabled: true,
@@ -139,6 +142,7 @@
     const { clipOverrides, ...flat } = s;
     const ov = (clipOverrides && clipOverrides[clipBaseId()]) || {};
     const merged = { ...DEFAULTS, ...flat, ...ov };
+    if (!svHas("board")) merged.storyBoard = false; // the store package has no story board (shared/edition.js)
     // "Original" mode (translateOn === false): the video shows only the spoken line
     // (forced on, so there's something to style/karaoke/resync). With the story board
     // on, the lines are still translated and the translation sits under each sentence
@@ -1856,6 +1860,7 @@
       const row = w.closest(".copilot-subs__line");
       if (!row || row.dataset.csKey !== "__orig") return; // original words only
       if (Math.hypot(e.clientX - vocabDownX, e.clientY - vocabDownY) > 6) return; // that was a drag
+      if (!svHas("learn")) return; // the store package has no word cards
       openWordCard(w);
     }, true);
 
@@ -1892,12 +1897,12 @@
         if (orig && orig.__svW) markLearnWords(orig);
       }
     };
-    send({ type: "VOCAB_CLIP_WORDS", base, limit: 150 }).then(applyPool).catch(() => {});
+    if (svHas("learn")) send({ type: "VOCAB_CLIP_WORDS", base, limit: 150 }).then(applyPool).catch(() => {});
     // Nothing to rank from (Translate off, or the video is not in the deck's "Learning" language): ask once
     // more with the original lines the board holds — the board teaches the video it sits beside.
     let poolFromLines = false;
     const askPoolFromLines = (list) => {
-      if (vocabPool || poolFromLines || list.length < 3) return; poolFromLines = true;
+      if (!svHas("learn") || vocabPool || poolFromLines || list.length < 3) return; poolFromLines = true;
       const orig = []; for (const ch of list) for (const x of ch.sentences) orig.push({ o: x.s, ms: x.startMs != null ? x.startMs : ch.startMs });
       send({ type: "VOCAB_CLIP_WORDS", base, limit: 150, orig, anyLang: true }).then(applyPool).catch(() => {});
     };
@@ -1935,6 +1940,7 @@
     let hintBtn = overlay.querySelector(".copilot-subs__hint");
     if (!hintBtn) { hintBtn = document.createElement("button"); hintBtn.type = "button"; hintBtn.className = "copilot-subs__hint"; hintBtn.textContent = "?"; hintBtn.title = "Explain this line — translation, grammar, key words"; overlay.appendChild(hintBtn); }
     hintBtn.onclick = (e) => { e.stopPropagation(); openLineCard(els.__orig); };
+    if (!svHas("board")) { hintBtn.remove(); hintBtn = null; } // tips are not in the store package; the tick skips a missing button
     // The ﹖ behaves like the player's own controls: there while the mouse moves
     // over the video or it's paused, gone ~2.5 s into quiet playback (operator 2026-11-13).
     if (!window.__svHintActivity) {
@@ -2222,10 +2228,13 @@
     try { if (window.__svCommunityListener) chrome.storage.onChanged.removeListener(window.__svCommunityListener); } catch (e) {}
     window.__svCommunityListener = onCommunity;
     try { chrome.storage.onChanged.addListener(onCommunity); } catch (e) {}
-    let tipsAhead = "1"; // default: the playing chunk and the next — a call outlasts a chunk, so the next one must start early
-    try { chrome.storage.local.get("tipsAhead", (r) => { tipsAhead = String((r && r.tipsAhead) || "1"); }); } catch (e) {}
+    // Not chosen yet: on the Claude Code bridge (the user's subscription) the playing chunk and the next are
+    // explained ahead, since a call outlasts a chunk; on a metered API key nothing is explained until asked.
+    const tipsUnset = () => (settings.translationProvider === "claude-cli" ? "1" : "off");
+    let tipsAhead = tipsUnset();
+    try { chrome.storage.local.get("tipsAhead", (r) => { tipsAhead = String((r && r.tipsAhead) || tipsUnset()); }); } catch (e) {}
     // One listener per page: a restarted engine drops the old one first, or every restart leaves a dead closure listening.
-    const onTipsAhead = (ch, area) => { if (area === "local" && ch.tipsAhead) { tipsAhead = String(ch.tipsAhead.newValue || "1"); tips.stopped = false; tips.errors = 0; tips.pausedUntil = 0; board.sig = ""; } };
+    const onTipsAhead = (ch, area) => { if (area === "local" && ch.tipsAhead) { tipsAhead = String(ch.tipsAhead.newValue || tipsUnset()); tips.stopped = false; tips.errors = 0; tips.pausedUntil = 0; board.sig = ""; } };
     try { if (window.__svTipsAheadListener) chrome.storage.onChanged.removeListener(window.__svTipsAheadListener); } catch (e) {}
     window.__svTipsAheadListener = onTipsAhead;
     try { chrome.storage.onChanged.addListener(onTipsAhead); } catch (e) {}
@@ -2343,7 +2352,7 @@
     };
     // Pictures already found for this video come up at once (one read, no lookups) — a refresh must not show
     // letters while the wiki is asked again for names it already answered.
-    send({ type: "FACES", base, cachedOnly: true }).then((r) => { if (!r || !r.ok) return; let got = 0; for (const [n, u] of Object.entries(r.faces || {})) if (u && !board.faces.get(n)) { board.faces.set(n, u); got++; } if (got) { board.facesV++; board.sig = ""; board.stripSig = ""; } }).catch(() => {});
+    if (svHas("board")) send({ type: "FACES", base, cachedOnly: true }).then((r) => { if (!r || !r.ok) return; let got = 0; for (const [n, u] of Object.entries(r.faces || {})) if (u && !board.faces.get(n)) { board.faces.set(n, u); got++; } if (got) { board.facesV++; board.sig = ""; board.stripSig = ""; } }).catch(() => {});
     // Scene camera: one small frame of the video a second into each chunk, through the same screen
     // route as Frame-from-screen (protected video works). The subtitle overlay hides for the
     // capture's few frames so the picture is clean. Only while the strip is shown and the tab is visible.

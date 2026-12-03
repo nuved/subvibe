@@ -20,6 +20,8 @@
     /* Beats class-set display (e.g. .lnlvls{display:flex}) so hidden always wins —
        without this, [hidden] elements with a display class render as EMPTY UI. */
     [hidden] { display: none !important; }
+    /* The store package (html.ed-store, set by popup.js from shared/edition.js) shows none of the extras. */
+    html.ed-store [data-extra] { display: none !important; }
     /* Chrome sizes the popup window from the <html> element's preferred width AT
        LOAD. Before, only body had a width (340px) and html was unconstrained, so
        any runtime-injected content wider than 340px let html expand toward
@@ -623,7 +625,7 @@
   <nav class="tabs" id="tabBar">
     <button class="tab on" data-tab="translate">Subtitles</button>
     <button class="tab" data-tab="style">Style</button>
-    <button class="tab" data-tab="learn">Learn</button>
+    <button class="tab" data-tab="learn" data-extra="learn">Learn</button>
   </nav>
 
   <div class="pane" data-pane="translate">
@@ -845,12 +847,12 @@
         <label class="switch"><input type="checkbox" id="karaokeHl" /><span class="slider"></span></label>
         <label for="karaokeHl">Highlight spoken words</label>
       </div>
-      <div class="row">
+      <div class="row" data-extra="board">
         <label class="switch"><input type="checkbox" id="storyBoard" /><span class="slider"></span></label>
         <label for="storyBoard" title="Every chunk with its translation beside the video (YouTube's side column, a drawer on other players), tips on ﹖, karaoke, repeat and slower listening">Story board beside the video</label>
         <span class="info" title="Every chunk with its translation beside the video. The × on the board turns this off too">i</span>
       </div>
-      <div class="row">
+      <div class="row" data-extra="board">
         <label for="tipsAhead">Tips ahead</label>
         <select id="tipsAhead" title="How far the board explains chunks before you reach them — one call at a time, cached ones skipped">
           <option value="off">Off — only when I ask</option>
@@ -860,7 +862,7 @@
         </select>
         <span class="info" title="With Claude (API key) each chunk costs about a cent; on the Claude Code bridge it's on your subscription">i</span>
       </div>
-      <div class="row">
+      <div class="row" data-extra="board">
         <label class="switch"><input type="checkbox" id="communityTips" /><span class="slider"></span></label>
         <label for="communityTips" title="Tips another learner already made show up at once and cost nothing; yours are shared back">Share tips with other learners</label>
         <span class="info" title="Only the tips and a fingerprint of the chunk are sent to tips.nimanou.com: no account, no video name, no subtitle text, no history. Shared tips are shown to learners only, never sold or used for anything else.">i</span>
@@ -888,7 +890,7 @@
   </section>
   </div>
 
-  <div class="pane" data-pane="learn" hidden>
+  <div class="pane" data-pane="learn" data-extra="learn" hidden>
   <!-- Learn tab: the arcade picks a game and takes over the pane as
        #gameView while playing; this video's raw word list — the trainer's
        MATERIAL, not its admin — folds underneath. Review, inbox and
@@ -995,7 +997,7 @@
            reached by the native-messaging bridge (bridge/). Shown in every install since
            2026-11-15 (operator's decision; an earlier reading of Anthropic's 2026-02-20 terms
            had hidden it outside developer installs). Optional: SubVibe works with a key alone. -->
-      <div class="keysection" id="cliBridgeSection">
+      <div class="keysection" id="cliBridgeSection" data-extra="bridge">
         <div class="keyhead"><span class="keyname"><span id="cliBridgeDot" class="keydot"></span>Claude Code</span> <a id="cliBridgeHelp" href="https://github.com/nuved/subvibe/tree/main/bridge#readme" target="_blank" rel="noopener">How it works →</a></div>
         <div class="keyused">used for: translation · Shots · word cards — on your Claude subscription, no key</div>
         <ol class="clisteps">
@@ -1021,7 +1023,7 @@
       </div>
       <!-- TMDb: optional. Never in KEY_PROVIDERS — an empty optional key must
            not force the Keys panel open. -->
-      <div class="keysection">
+      <div class="keysection" data-extra="board">
         <div class="keyhead"><span class="keyname"><span id="tmdbKeyDot" class="keydot"></span>TMDb</span> <a id="getTmdbKey" href="https://www.themoviedb.org/settings/api" target="_blank" rel="noopener">Get a free key →</a></div>
         <div class="keyused">used for: cast photos, character names and episode info on the story board — optional</div>
         <div class="keyrow">
@@ -1038,7 +1040,7 @@
   <!-- Shot: translated screenshots of the current page. The popup closes itself
        on click so it never covers the picker; the click that opened the popup
        already granted activeTab for this tab. -->
-  <section class="shotrow" id="shotRow">
+  <section class="shotrow" id="shotRow" data-extra="shot">
     <div class="shotrow__ttl">
       <svg viewBox="0 0 24 24"><path d="M4 8V6a2 2 0 0 1 2-2h2"/><path d="M16 4h2a2 2 0 0 1 2 2v2"/><path d="M20 16v2a2 2 0 0 1-2 2h-2"/><path d="M8 20H6a2 2 0 0 1-2-2v-2"/><circle cx="12" cy="12" r="3"/></svg>
       Screenshot this page, then translate
@@ -1064,7 +1066,7 @@
 
   <!-- Clip: record the playing video with subtitles burned in (non-DRM). Starts
        recording on the active tab; a red pill on the page (or ⌥⇧C) stops it. -->
-  <section class="shotrow" id="clipRow">
+  <section class="shotrow" id="clipRow" data-extra="clip">
     <div class="shotrow__ttl">
       <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3.5" fill="currentColor" stroke="none"/></svg>
       Record a clip, with subtitles
@@ -1100,6 +1102,7 @@
     <div class="memhint">Click anywhere to return</div>
   </div>
 
+  <script src="shared/edition.js"></script>
   <script src="shared/theme.js"></script>
   <script src="shared/quotes.js"></script>
   <script src="shared/title.js"></script>

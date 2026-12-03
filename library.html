@@ -34,6 +34,7 @@
     }
     * { box-sizing: border-box; }
     [hidden] { display: none !important; } /* beats class-set display (e.g. .side-controls{display:flex}) so hidden wins */
+    html.ed-store [data-extra] { display: none !important; } /* the store package shows none of the extras (shared/edition.js) */
     html, body { height: 100%; }
     body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.5 var(--ui);
       -webkit-font-smoothing: antialiased; }
@@ -281,7 +282,7 @@
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg>
           Activity
         </button>
-        <a class="navlink" href="shots.html">
+        <a class="navlink" href="shots.html" data-extra="shot">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8V6a2 2 0 0 1 2-2h2"/><path d="M16 4h2a2 2 0 0 1 2 2v2"/><path d="M20 16v2a2 2 0 0 1-2 2h-2"/><path d="M8 20H6a2 2 0 0 1-2-2v-2"/><circle cx="12" cy="12" r="3"/></svg>
           Shots
         </a>
@@ -320,7 +321,7 @@
     <main class="canvas">
       <section id="viewVideos">
         <div class="metrics" id="libStats"></div>
-        <div class="group" id="skillsBox" hidden>
+        <div class="group" id="skillsBox" data-extra="clip" hidden>
           <div class="ghead"><span class="badge" style="background:#d1502e">SK</span><h2>Skills</h2><span class="cnt" id="skillsCnt"></span><span class="rule"></span></div>
           <div id="skillsList"></div>
         </div>
@@ -354,6 +355,7 @@
     </main>
   </div>
 
+  <script src="shared/edition.js"></script>
   <script src="shared/theme.js"></script>
   <script src="shared/title.js"></script>
   <script src="shared/langs.js"></script>

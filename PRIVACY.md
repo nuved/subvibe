@@ -108,6 +108,10 @@ explains a chunk, the tips are shared back so the next learner gets them for fre
   own Download, Copy or Share action.
 
 ## Permissions, briefly
+The Chrome Web Store edition has only the first, second, **storage**, **offscreen** and
+**tabCapture** entries below, on YouTube, Netflix, Prime Video, ZDF, DW and Udemy. The others
+belong to features that are only in the GitHub edition (see *Two editions* in the README).
+
 - **Host access to the supported video sites** — to read the video’s caption track and draw
   the overlay.
 - **api.openai.com / api.anthropic.com / generativelanguage.googleapis.com** — to send text

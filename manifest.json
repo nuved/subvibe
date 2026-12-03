@@ -92,6 +92,7 @@
         "https://*.youtube.com/*"
       ],
       "js": [
+        "shared/edition.js",
         "content/adapters/youtube.js",
         "shared/title.js",
         "shared/presets.js",
@@ -116,6 +117,7 @@
         "https://*.netflix.com/*"
       ],
       "js": [
+        "shared/edition.js",
         "content/adapters/netflix.js",
         "shared/title.js",
         "shared/presets.js",
@@ -140,6 +142,7 @@
         "https://*.zdf.de/*"
       ],
       "js": [
+        "shared/edition.js",
         "content/adapters/zdf.js",
         "shared/title.js",
         "shared/presets.js",
@@ -164,6 +167,7 @@
         "https://*.dw.com/*"
       ],
       "js": [
+        "shared/edition.js",
         "content/adapters/dw.js",
         "shared/title.js",
         "shared/presets.js",
@@ -189,6 +193,7 @@
         "https://www.primevideo.com/*"
       ],
       "js": [
+        "shared/edition.js",
         "content/adapters/prime.js",
         "shared/title.js",
         "shared/presets.js",
@@ -213,6 +218,7 @@
         "https://*.udemy.com/*"
       ],
       "js": [
+        "shared/edition.js",
         "content/adapters/udemy.js",
         "shared/title.js",
         "shared/presets.js",
@@ -240,6 +246,7 @@
         "https://*.twitter.com/*"
       ],
       "js": [
+        "shared/edition.js",
         "content/adapters/x.js",
         "shared/title.js",
         "shared/presets.js",
@@ -264,6 +271,7 @@
         "https://www.linkedin.com/learning/*"
       ],
       "js": [
+        "shared/edition.js",
         "content/adapters/linkedin.js",
         "shared/title.js",
         "shared/presets.js",

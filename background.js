@@ -11,7 +11,7 @@
 // exists); the Firefox build runs it as an EVENT PAGE (importScripts is a
 // worker-only API) where build.sh lists these files in background.scripts
 // instead — same globalThis globals either way, so guard rather than crash.
-if (typeof importScripts === "function") importScripts("shared/pricing.js", "shared/leitner.js", "shared/stopwords.js", "shared/vocab.js", "shared/simplify.js", "shared/shot.js", "shared/cli.js", "shared/dossier.js", "shared/tmdb.js", "shared/keycheck.js", "shared/skill.js");
+if (typeof importScripts === "function") importScripts("shared/edition.js", "shared/pricing.js", "shared/leitner.js", "shared/stopwords.js", "shared/vocab.js", "shared/simplify.js", "shared/shot.js", "shared/cli.js", "shared/dossier.js", "shared/tmdb.js", "shared/keycheck.js", "shared/skill.js");
 
 const OPENAI_CHAT = "https://api.openai.com/v1/chat/completions";
 const TRANSLATE_MODEL = "gpt-4o-mini";
@@ -880,6 +880,8 @@ const keyFor = (provider, keys) => (provider === "claude-cli" ? "cli" : provider
 const modelFor = (provider, claudeModel) => (provider === "openai" ? TRANSLATE_MODEL : resolveClaudeModel(claudeModel));
 function cliSend(msg) {
   return new Promise((resolve, reject) => {
+    // The store package can't start programs (no nativeMessaging in its manifest).
+    if (!SV_EDITION.has("bridge") || !chrome.runtime.sendNativeMessage) return reject(new Error("Claude Code isn't part of the Chrome Web Store version of SubVibe. Pick OpenAI or Claude with an API key."));
     try {
       chrome.runtime.sendNativeMessage(SV_CLI.HOST, msg, (reply) => {
         if (chrome.runtime.lastError) return reject(new Error(SV_CLI.connectError(chrome.runtime.lastError.message)));
@@ -2244,6 +2246,8 @@ chrome.runtime.onInstalled.addListener(({ reason }) => {
   if (reason === "install") chrome.tabs.create({ url: chrome.runtime.getURL("welcome.html") });
   // Re-create on every install/update/reload — contextMenus.create throws
   // "duplicate id" if the menu already exists, so clear first.
+  // The store package has no right-click entries (its manifest carries no contextMenus).
+  if (!chrome.contextMenus || !SV_EDITION.has("shot")) return;
   chrome.contextMenus.removeAll(() => {
     chrome.contextMenus.create({
       id: "svSimplify",
@@ -2264,7 +2268,7 @@ chrome.runtime.onInstalled.addListener(({ reason }) => {
 
 // ---- Simplify Reader: right-click "Simplify with SubVibe" on any selection.
 // Nothing is injected anywhere until the user clicks the menu item (activeTab).
-chrome.contextMenus.onClicked.addListener(async (info, tab) => {
+if (chrome.contextMenus) chrome.contextMenus.onClicked.addListener(async (info, tab) => {
   if (Object.prototype.hasOwnProperty.call(SHOT_MENU, info.menuItemId)) {
     if (tab && tab.id != null) startShot(tab, SHOT_MENU[info.menuItemId]);
     return;

@@ -4,6 +4,7 @@
 // writes, via the background worker (CACHE_LIST / CACHE_DELETE / CACHE_CLEAR).
 
 const el = (id) => document.getElementById(id);
+if (globalThis.SV_EDITION && globalThis.SV_EDITION.store) document.documentElement.classList.add("ed-store"); // hides [data-extra]
 const langMeta = window.svLangMeta;
 const { audioRows, trackCues, download, safeName, exportSrt, exportAudio } = window.SV_EXPORT;
 
