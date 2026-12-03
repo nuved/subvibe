@@ -231,7 +231,9 @@ function connectLive() {
     const parts = (sc.modelTurn && sc.modelTurn.parts) || [];
     for (const p of parts) {
       const d = p.inlineData;
-      if (d && d.data && /audio\/pcm/.test(d.mimeType || "")) scheduleLiveAudio(d.data, d.mimeType);
+      // Google's guide gives the output format (PCM16, 24 kHz) but no mimeType for it: a part that
+      // carries data with no type, or any audio type, is the voice. scheduleLiveAudio defaults to 24 kHz.
+      if (d && d.data && (!d.mimeType || /^audio\//.test(d.mimeType))) scheduleLiveAudio(d.data, d.mimeType);
     }
     // Forensics for stream-shape bugs: the first 40 raw transcript chunks land in
     // the offscreen console (chrome://extensions → SubVibe → Inspect views:
@@ -348,7 +350,7 @@ function startLivePipe() {
   const wire = (node) => { lvProc = node; lvSrc.connect(lvProc); lvProc.connect(mute); mute.connect(lvCtxIn.destination); };
   // The deprecated ScriptProcessorNode only when a worklet can't be had (Chrome lists the
   // deprecation on the extension's Errors page, so the worklet is the normal road).
-  const legacy = () => { if (!lvCtxIn || lvProc) return; const sp = lvCtxIn.createScriptProcessor(4096, 1, 1); sp.onaudioprocess = (e) => sendPcm(e.inputBuffer.getChannelData(0)); wire(sp); };
+  const legacy = () => { if (!lvCtxIn || lvProc) return; const sp = lvCtxIn.createScriptProcessor(2048, 1, 1); sp.onaudioprocess = (e) => sendPcm(e.inputBuffer.getChannelData(0)); wire(sp); };
   const ctx = lvCtxIn;
   if (ctx.audioWorklet && typeof AudioWorkletNode === "function") {
     ctx.audioWorklet.addModule(chrome.runtime.getURL("offscreen-live-worklet.js"))

@@ -12,7 +12,7 @@ const LIVE_ALIAS = window.SV_LIVE_ALIAS || {};
 // Coerce a code to one Gemini's live model accepts, or null if it can't voice it.
 const normLiveCode = (code) => (LIVE_CODES.has(code) ? code : (LIVE_CODES.has(LIVE_ALIAS[code]) ? LIVE_ALIAS[code] : null));
 
-const DEFAULTS = { liveBrief: true, enabled: true, translateOn: true, targets: ["en"], showOriginal: true, bigLine: "orig", hideNative: true, karaokeHl: true, karaokeStyle: "classic", storyBoard: true, tipsAhead: "", learnLang: "", apiKey: "", translationProvider: "openai", claudeModel: "claude-sonnet-5-5", anthropicKey: "", cliBridgeOk: false, cliBridgeInfo: "", keepNames: true, keepTerms: "", position: "auto", size: "md", stylePreset: "classic", styleCustom: {}, syncOffset: 0, dubEnabled: false, ttsProvider: "openai", geminiKey: "", tmdbKey: "", shotDelay: 0, dubVoice: "marin", dubGeminiVoice: "Kore", dubMultiVoice: false, dubDuckLevel: 0.12, dubPace: 1, liveModel: "gemini-4-live-translate", liveSync: "auto", audioDeviceId: "", liveTarget: "", debugHud: false, uiTheme: "light" };
+const DEFAULTS = { liveTargetPicked: false, liveBrief: true, enabled: true, translateOn: true, targets: ["en"], showOriginal: true, bigLine: "orig", hideNative: true, karaokeHl: true, karaokeStyle: "classic", storyBoard: true, tipsAhead: "", learnLang: "", apiKey: "", translationProvider: "openai", claudeModel: "claude-sonnet-5-5", anthropicKey: "", cliBridgeOk: false, cliBridgeInfo: "", keepNames: true, keepTerms: "", position: "auto", size: "md", stylePreset: "classic", styleCustom: {}, syncOffset: 0, dubEnabled: false, ttsProvider: "openai", geminiKey: "", tmdbKey: "", shotDelay: 0, dubVoice: "marin", dubGeminiVoice: "Kore", dubMultiVoice: false, dubDuckLevel: 0.12, dubPace: 1, liveModel: "gemini-4-live-translate", liveSync: "auto", audioDeviceId: "", liveTarget: "", debugHud: false, uiTheme: "light" };
 const el = (id) => document.getElementById(id);
 // The store package offers none of the extras (shared/edition.js): html.ed-store hides every
 // [data-extra] element, and the few places below that would switch one on ask ED first.
@@ -86,7 +86,7 @@ function renderChips() {
     chip.className = "chip" + (i === 0 ? " primary" : "");
     chip.innerHTML = `<span class="fl">${flag}</span><span>${name}</span>` + (i === 0 ? '<span class="star">★</span>' : "");
     const x = document.createElement("button"); x.textContent = "×"; x.title = "Remove";
-    x.onclick = () => { state.targets = state.targets.filter((c) => c !== code); saveSetting({ targets: state.targets }); renderChips(); };
+    x.onclick = () => { state.targets = state.targets.filter((c) => c !== code); saveSetting({ targets: state.targets }); renderChips(); followSubtitleLang(); };
     chip.appendChild(x); box.appendChild(chip);
   });
   if (el("modeTransSub")) renderMode(); // the mode buttons name the primary language
@@ -111,6 +111,7 @@ function renderMenu() {
 function addLang(code) {
   if (!state.targets.includes(code)) state.targets.push(code);
   saveSetting({ targets: state.targets });
+  followSubtitleLang();
   el("langSearch").value = ""; menuActive = -1; renderChips();
   el("langMenu").classList.remove("show"); el("langSearch").focus();
 }
@@ -456,7 +457,7 @@ function rebuildEngineSelect(selectEl, baseOptions, warnEl) {
   if (!stillHasKey) {
     warnEl.textContent = current === "claude-cli"
       ? "Claude Code selected but the bridge isn't connected — install it under Keys and press Test."
-      : `${ENGINE_NAME[current]} selected but no ${ENGINE_KEY_LABEL[current]} key — falls back to errors until you add one.`;
+      : `${ENGINE_NAME[current]} is selected, but no ${ENGINE_KEY_LABEL[current]} key is saved. Add it under Keys or pick another.`;
     warnEl.hidden = false;
   } else {
     warnEl.hidden = true;
@@ -465,6 +466,26 @@ function rebuildEngineSelect(selectEl, baseOptions, warnEl) {
 function updateProviderAvailability() {
   rebuildEngineSelect(el("translationProvider"), TRANSLATION_OPTIONS, el("translationProviderWarn"));
   rebuildEngineSelect(el("ttsProvider"), TTS_OPTIONS, el("ttsProviderWarn"));
+  // No translation key at all: the engine picker has nothing to pick, so it gives way to one
+  // line and the way to a key.
+  const anyKey = TRANSLATION_OPTIONS.some(([v]) => el(ENGINE_KEY[v]).value.trim());
+  el("translationProvider").closest(".row").hidden = !anyKey;
+  if (!anyKey) {
+    const w = el("translationProviderWarn"), a = document.createElement("a");
+    w.textContent = "Not translating yet: that needs a key from OpenAI or Anthropic" + (ED.has("bridge") ? ", or Claude Code. " : ". ");
+    a.href = "#"; a.textContent = "Add a key →";
+    a.addEventListener("click", (e) => { e.preventDefault(); selectTab("keys"); chrome.storage.local.set({ uiTab: "keys" }); });
+    w.append(a); w.hidden = false;
+  }
+  if (el("modeTransSub") && state) renderMode(); // the mode line says whether a key is there
+}
+// What a running Live session is doing, in words; the counters go on the small line under it.
+function liveSentence(s) {
+  const lang = langMeta(liveTargetCode())[1] || "your language";
+  if (s.upSecs < 1 && s.secs >= 4) return "No sound is reaching SubVibe from this tab. Is the video playing?";
+  if (s.voiceSecs > 0) return "Speaking " + lang + "." + (s.lagMs ? " The voice runs " + (s.lagMs / 1000).toFixed(1) + " s behind." : "");
+  if (s.heard > 0 && s.secs >= 10) return "Google hears the video but has said nothing in " + lang + ". If the video is already in " + lang + " there is nothing to translate: change Voice language in Live settings.";
+  return "Listening. The " + lang + " voice starts a few seconds in.";
 }
 el("translationProvider").addEventListener("change", () => {
   setTimeout(renderMode, 0); // the mode hint names who pays
@@ -473,17 +494,14 @@ el("translationProvider").addEventListener("change", () => {
   updateClaudeModelUI();
 });
 
-// ── Claude model picker: always visible; dim+inert unless the engine is Claude ──
+// ── Claude model picker: shown only while Claude is the engine ──
 // Ids saved before the 5.5 picker light their family's newest button (background.js upgrades them the same way).
 const CLAUDE_MODEL_UPGRADES = { "claude-sonnet-5": "claude-sonnet-5-5", "claude-haiku-4-5": "claude-haiku-5-5", "claude-opus-5": "claude-opus-5-5", "claude-fable-5-1": "claude-fable-5-2" };
 const claudeModelNow = () => CLAUDE_MODEL_UPGRADES[state.claudeModel] || state.claudeModel || "claude-sonnet-5-5";
 function updateClaudeModelUI() {
   const isClaude = el("translationProvider").value === "claude" || el("translationProvider").value === "claude-cli";
   const row = el("claudeModelRow");
-  row.classList.toggle("dim", !isClaude);
-  // `inert` (not pointer-events): keyboard focus must not reach a dimmed
-  // control — a prior review caught Tab+Enter activating a pointer-blocked one.
-  if (isClaude) row.removeAttribute("inert"); else row.setAttribute("inert", "");
+  row.hidden = !isClaude; // four greyed-out buttons told an OpenAI user nothing
   for (const b of row.querySelectorAll(".segopt")) b.classList.toggle("on", b.dataset.model === claudeModelNow());
 }
 for (const b of document.querySelectorAll("#claudeModelRow .segopt")) {
@@ -529,6 +547,7 @@ function renderMode() {
     : mode === "original" ? (state.storyBoard === false
         ? "The video shows only the spoken line, and nothing is translated. Pick Translate to see " + lang + " on the video."
         : "The video shows only the spoken line. " + lang + " appears only on the story board beside the video, paid by " + payer + ". Pick Translate to see it on the video.")
+    : !(el(ENGINE_KEY[prov]) && el(ENGINE_KEY[prov]).value.trim()) ? "Until a key is added, the video shows the spoken line only, not " + lang + "."
     : "Each line is shown in " + lang + " on the video, paid by " + payer + ".";
 }
 function setMode(mode) {
@@ -984,6 +1003,17 @@ el("liveDevice").addEventListener("change", () => { state.audioDeviceId = el("li
 //    separate from `targets` so you can clear "Translate to" — styling the
 //    original captions for free — while Live still speaks your chosen language.
 function liveTargetCode() { return state.liveTarget || (state.targets && state.targets[0]) || "en"; }
+// The voice speaks the subtitle language until a voice language is picked by hand. The first
+// popup used to freeze it at whatever the subtitle language was that minute: a guide left on
+// English and changed to Persian later gave a Live that "translated" English into English,
+// which Google answers with silence (echoTargetLanguage is off).
+function followSubtitleLang() {
+  if (state.liveTargetPicked) return;
+  const ok = normLiveCode((state.targets && state.targets[0]) || "");
+  if (!ok || ok === state.liveTarget) return;
+  state.liveTarget = ok; saveSetting({ liveTarget: ok });
+  el("liveLangSearch").value = langMeta(ok)[1]; showLiveFlag();
+}
 function renderLiveMenu(showAll) {
   const menu = el("liveLangMenu");
   // The box holds the CURRENT language's name, so treat a focus (showAll) as an
@@ -1011,8 +1041,8 @@ function showLiveFlag(searching) {
   el("liveLangSearch").classList.toggle("hasflag", !!flag);
 }
 function setLiveTarget(code) {
-  state.liveTarget = code;
-  saveSetting({ liveTarget: code });
+  state.liveTarget = code; state.liveTargetPicked = true;
+  saveSetting({ liveTarget: code, liveTargetPicked: true });
   el("liveLangSearch").value = langMeta(code)[1];
   showLiveFlag();
   el("liveLangMenu").classList.remove("show");
@@ -1099,12 +1129,17 @@ chrome.runtime.onMessage.addListener((msg) => {
     let text;
     if (msg.error) text = msg.error;
     else if (!msg.running) text = "Stopped.";
-    else if (msg.stats) text = `Live ${Math.floor(msg.stats.secs / 60)}:${String(msg.stats.secs % 60).padStart(2, "0")} · sent ${msg.stats.upSecs}s audio · heard ${msg.stats.heard} · spoke ${msg.stats.spoke} (${msg.stats.voiceSecs}s voice)`
+    else if (msg.stats) text = liveSentence(msg.stats);
+    else if (msg.stage) text = msg.stage; // pre-session progress — a stall names its stage
+    else text = "Live — connected, waiting for audio…";
+    // The counters stay, small, under the sentence: "sent" proves capture works, "heard/spoke"
+    // prove Gemini responds, "voice" proves playback was scheduled.
+    const nums = el("liveNumbers");
+    nums.hidden = !(msg.running && msg.stats && !msg.error);
+    if (!nums.hidden) nums.textContent = `Live ${Math.floor(msg.stats.secs / 60)}:${String(msg.stats.secs % 60).padStart(2, "0")} · sent ${msg.stats.upSecs}s audio · heard ${msg.stats.heard} · spoke ${msg.stats.spoke} (${msg.stats.voiceSecs}s voice)`
       + (msg.stats.chunks != null ? ` · out ${msg.stats.chunks}ch/${msg.stats.ints}int/${msg.stats.ctx} → ${msg.stats.tgt}` : "")
       + (msg.stats.lagMs ? ` · voice ${(msg.stats.lagMs / 1000).toFixed(1)} s behind` : "")
       + (msg.stats.syncMs != null ? (msg.stats.syncMs ? ` · original waits ${(msg.stats.syncMs / 1000).toFixed(1)} s` : " · original on time") : "");
-    else if (msg.stage) text = msg.stage; // pre-session progress — a stall names its stage
-    else text = "Live — connected, waiting for audio…";
     liveUI(msg.running, text, !!msg.error);
     updateLiveIdle(msg.running && msg.stats ? msg.stats.idleSecs : 0);
     if (!msg.running) { liveIsMine = false; liveElsewhere = false; }
@@ -2210,6 +2245,7 @@ async function load() {
     const ok = normLiveCode(want) || normLiveCode((state.targets && state.targets[0]) || "en") || "en";
     if (ok !== state.liveTarget) { state.liveTarget = ok; persist({ liveTarget: ok }); }
   }
+  followSubtitleLang();
   el("liveLangSearch").value = langMeta(liveTargetCode())[1];
   showLiveFlag();
   el("dbgHud").checked = !!state.debugHud;

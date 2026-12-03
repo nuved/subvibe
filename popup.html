@@ -407,6 +407,8 @@
       0%, 100% { box-shadow: var(--shadow-glow); }
       50% { box-shadow: 0 6px 26px rgba(244,93,72,.5); }
     }
+    .livenum { font-size: 10px; opacity: .7; margin-top: 2px; }
+    .selwarn a { color: var(--coral-600, inherit); font-weight: 600; }
     .liveperm { margin: 0; color: var(--muted); font-size: 11px; line-height: 1.5; }
     .livesettings { margin-top: 10px; }
     .livesettings > summary { font-size: 12px; color: var(--muted); }
@@ -595,10 +597,17 @@
       </div>
       <button class="livebtn" id="liveBtn">▶ Start Live Translate</button>
       <p class="liveperm" id="livePerm">🔒 Capturing this tab's audio safely — no microphone access required.</p>
+      <!-- What Live is doing right now, in words, where it can be seen (it used to sit inside the closed fold below). -->
+      <div id="liveStatus" class="hint" style="min-height:13px;"></div>
+      <div id="liveNumbers" class="hint livenum" hidden></div>
+      <details id="liveNote" class="livenote" hidden>
+        <summary>What the interpreter was told</summary>
+        <p id="liveNoteText"></p>
+      </details>
       <details class="customize" id="liveSettingsFold">
-        <summary>Live settings <span class="hint">audio language · input device</span></summary>
+        <summary>Live settings <span class="hint">voice language · input device</span></summary>
         <div class="row liverow">
-          <span class="rowlbl">Audio language</span>
+          <span class="rowlbl" title="The language the voice speaks. It follows your subtitle language until you pick another here.">Voice language</span>
           <div class="ac" style="flex:1;">
             <span class="acflag" id="liveLangFlag" hidden></span>
             <input type="text" id="liveLangSearch" placeholder="Search a language…" autocomplete="off" spellcheck="false" />
@@ -627,11 +636,6 @@
           <label for="liveBrief">Tell the interpreter about the video</label>
           <span class="info" title="Before Live starts, the translator is told the video's title, your kept names and terms, and, where the video has captions, the names and terms heard in it, so they come out right. Reading the captions is one small request on your Gemini key (about $0.001 a video, shown in Activity). Needs Gemini 4 Live Translate.">i</span>
         </div>
-        <div id="liveStatus" class="hint" style="min-height:13px;"></div>
-        <details id="liveNote" class="livenote" hidden>
-          <summary>What the interpreter was told</summary>
-          <p id="liveNoteText"></p>
-        </details>
       </details>
     </div>
   </section>
