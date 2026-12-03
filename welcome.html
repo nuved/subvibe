@@ -28,6 +28,14 @@
     .row { display: flex; gap: 10px; align-items: center; margin-top: 18px; flex-wrap: wrap; }
     .checks { display: flex; flex-direction: column; gap: 7px; margin: 16px 0; }
     #langSearch { max-width: 300px; }
+    /* Step 1 shows the result before it asks: one line as it sits on a video. */
+    .promise { color: var(--coral-600); font-weight: 700; margin: 0 0 4px; }
+    .demo { height: 148px; margin: 0 0 20px; padding: 0 18px 16px; border-radius: var(--r-sm); box-sizing: border-box;
+      background: linear-gradient(165deg, #3a3f4c, #15171d); display: flex; flex-direction: column;
+      justify-content: flex-end; align-items: center; text-align: center; position: relative; }
+    .demo .tag { position: absolute; top: 10px; left: 14px; font-size: 11.5px; color: rgba(255,255,255,.55); }
+    .demo .orig { color: rgba(255,255,255,.66); font-size: 13.5px; }
+    .demo .tr { color: #fff; font-size: 21px; font-weight: 700; line-height: 1.35; text-shadow: 0 2px 6px rgba(0,0,0,.7); }
     .keycard { background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-sm); padding: 12px 14px; margin-top: 10px; }
     .keycard .top { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
     .keycard .top b { font-size: 14.5px; }
@@ -50,8 +58,10 @@
     <div class="stepdots"><i class="on" data-dot="1"></i><i data-dot="2"></i><i data-dot="3"></i></div>
 
     <section id="step1">
-      <h1>Which language do you want on screen?</h1>
-      <p class="sub">This becomes your subtitle language on every video. You can change it or add more later.</p>
+      <p class="promise">Subtitles in your language, on the videos you already watch.</p>
+      <h1>Which language do you want to read?</h1>
+      <p class="sub">SubVibe takes a video's own captions and shows them in this language, like the line below. You can change it or add more later.</p>
+      <div class="demo" aria-hidden="true"><span class="tag">On a video</span><div class="orig" id="demoOrig"></div><div class="tr" id="demoTr" dir="auto"></div></div>
       <input type="text" id="langSearch" class="field" placeholder="Search languages…" autocomplete="off" />
       <div class="grid" id="langGrid"></div>
       <div class="row"><button class="btn-primary" id="next1">Continue →</button></div>
@@ -80,7 +90,7 @@
 
     <section id="step3" hidden>
       <h1>Now open a video</h1>
-      <p class="sub">SubVibe starts by itself when a video with captions plays on one of these sites:</p>
+      <p class="sub">SubVibe starts by itself when a video with captions plays on one of these sites. On YouTube it switches the captions on for you; elsewhere, if nothing shows, turn on subtitles (CC) in the player.</p>
       <div class="sites" id="siteList"></div>
       <div class="checks" id="summary"></div>
       <div class="pin">

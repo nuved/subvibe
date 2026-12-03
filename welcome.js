@@ -15,8 +15,30 @@ const PROVIDERS = {
 };
 let chosen = "en"; // popup.js's default until something else is stored or picked
 
+// A first visit starts on the reader's own language: the first one the browser lists that isn't
+// English (someone who lists Persian next to English reads Persian), else English.
+function browserLang() {
+  const has = (c) => LANGS.some(([code]) => code === c);
+  const list = (navigator.languages || [navigator.language || "en"]).map((l) => String(l).toLowerCase().split("-")[0]).filter(has);
+  return list.find((c) => c !== "en") || list[0] || "en";
+}
+
+// Step 1's sample: one sentence as it sits on a video, the spoken line small and the chosen
+// language large. Written by hand (no key exists yet); a language without a line says so in words.
+const DEMO = {
+  en: "I'll explain everything tomorrow.", de: "Ich erkläre dir morgen alles.", es: "Mañana te lo explico todo.",
+  fr: "Je t'expliquerai tout demain.", ru: "Завтра я всё объясню.", uk: "Завтра я все поясню.",
+  tr: "Yarın sana her şeyi anlatacağım.", ar: "سأشرح لك كل شيء غدًا.", fa: "فردا همه‌چیز را برایت توضیح می‌دهم.",
+  hi: "मैं कल तुम्हें सब कुछ समझा दूँगा।",
+};
+function renderDemo() {
+  $("demoOrig").textContent = DEMO[chosen === "en" ? "de" : "en"]; // the video speaks another language than the reader's
+  $("demoTr").textContent = DEMO[chosen] || "Every line, in " + langName(chosen) + ".";
+}
+
 const POPULAR = ["fa", "de", "en", "tr", "ar", "es", "fr", "uk", "ru", "hi"];
 function renderGrid(q) {
+  renderDemo();
   const list = (q
     ? LANGS.filter(([code, name]) => name.toLowerCase().includes(q.toLowerCase()) || code === q.toLowerCase())
     : LANGS.filter(([code]) => POPULAR.includes(code) || code === chosen)
@@ -125,7 +147,7 @@ $("doneBtn").addEventListener("click", closeGuide);
 
 (async () => {
   const s = await chrome.storage.local.get(["targets", "apiKey", "anthropicKey", "geminiKey", "keyChecks"]);
-  if (Array.isArray(s.targets) && s.targets[0]) chosen = s.targets[0];
+  if (Array.isArray(s.targets) && s.targets[0]) chosen = s.targets[0]; else chosen = browserLang();
   renderGrid("");
   for (const [p, cfg] of Object.entries(PROVIDERS)) if (s[cfg.store]) {
     card(p).querySelector("input").value = s[cfg.store];

@@ -53,3 +53,12 @@ test("the site list covers every site the manifest runs the overlay on, and noth
   assert.deepEqual(host("www.youtube.com"), ["YouTube"]);
   assert.deepEqual(host("notyoutube.com.evil.org"), []);
 });
+
+test("step 1 shows a sample line for every language it offers up front, and starts on the browser's language", () => {
+  const popular = JSON.parse(js.match(/const POPULAR = (\[[^\]]+\])/)[1]);
+  const demo = js.slice(js.indexOf("const DEMO = {"), js.indexOf("function renderDemo"));
+  for (const code of popular) assert.match(demo, new RegExp("\\b" + code + ': "'), code + " has a sample line");
+  assert.match(html, /id="demoOrig"/); assert.match(html, /id="demoTr" dir="auto"/);
+  assert.match(js, /else chosen = browserLang\(\)/, "a stored language wins over the browser's");
+  assert.doesNotMatch(html, /on every video/, "the language is what captions are translated into, not a promise that every video has them");
+});
