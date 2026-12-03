@@ -28,6 +28,19 @@ Serve the repo root: `python3 -m http.server 8642`.
 4. **Finalize** — captures with `scale: "css"` are already 1280×800:
    `sips -s format jpeg -s formatOptions 92 shots/<x>.png --out store-<x>-1280x800.jpg`
 
+## 1330.5 re-shoot (2026-12-04): the real popup, not the stub
+
+live, subtitles and style were captured from the store edition itself: unzip
+`./build.sh --store`, load it in Playwright's Chromium (`--load-extension`),
+seed `chrome.storage.local` through the service worker (Persian, three keys
+with a passed `keyChecks` entry, Claude + Sonnet 5.5, light theme), open
+`popup.html` at 460×764 with `deviceScaleFactor: 2`, save `shots/raw-<tab>.png`.
+live = `liveUI(true, "Speaking Persian. The voice runs 0.5 s behind.")` with
+Live settings open; style = `selectTab("style")` with Look open. Compose with
+`compose.html?tab=live&h=640`, `?tab=subtitles&h=565`, `?tab=style&h=565`: `h`
+ends the frame above the popup's "Supported platforms" list (no site names in
+store images).
+
 ## Icon
 
 `icon.html` renders the Daylight mark (coral tile, Baloo S, subtitle bar) at
