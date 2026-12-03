@@ -548,22 +548,36 @@
     .tabs .tab:hover { background: var(--surface-2); color: var(--ink); }
     .tabs .tab.on { background: var(--ink); color: var(--bg); }
 
-    /* hidden tribute card — logo triple-tap, or hold the version line 2.5s.
-       The glow sits behind the text and the portrait's lower half (focal 62%),
-       melting to black at the edges; contents fade in over 1.5s; the whole
-       card is a close target, hinted at the very bottom. */
+    /* hidden tribute card — logo triple-tap, or rest the mouse on the logo or the version line 2.5s.
+       Candle light, like the glow that opens it: a warm glow behind the text and the portrait's
+       lower half (focal 62%), melting to black at the edges; contents fade in over 1.5s. It stays
+       about nine seconds and then leaves by itself (operator, 2026-12-03: "closed automatically
+       slowly, with a beauty animation"): the words go first, the portrait warms to gold, rises
+       and dissolves into the light, and only then the dark lets the popup back. A click leaves sooner. */
     .memcard { position: fixed; inset: 0; z-index: 50; display: flex; cursor: default;
-      background: radial-gradient(circle at 50% 62%, #10261f 0%, #0a1712 46%, #000 84%);
+      background: radial-gradient(circle at 50% 62%, #33210d 0%, #170f07 46%, #000 84%);
       flex-direction: column; align-items: center; justify-content: center; gap: 18px; padding: 16px;
       opacity: 0; transition: opacity 1.5s ease; }
     .memcard.show { opacity: 1; }
     .memcard[hidden] { display: none; }
+    .memcard.leaving { opacity: 0; transition: opacity 1.6s ease-in 2.4s; pointer-events: none; }
+    .memcard .memname, .memcard .memded, .memcard .memhint, .memcard .memclose { transition: opacity 1.2s ease; }
+    .memcard.leaving .memname, .memcard.leaving .memded, .memcard.leaving .memhint, .memcard.leaving .memclose { opacity: 0; }
+    .memcard.leaving .memart { animation: memrise 3.6s ease-in forwards; }
+    @keyframes memrise {
+      0%   { opacity: 1; transform: none; filter: blur(0); color: #F6EDDD; text-shadow: none; }
+      35%  { opacity: 1; transform: translateY(-3px); filter: blur(0); color: #FFDC94; text-shadow: 0 0 6px rgba(255, 190, 70, .8); }
+      100% { opacity: 0; transform: translateY(-26px) scale(1.05); filter: blur(7px); color: #FFB84D; text-shadow: 0 0 18px rgba(255, 170, 50, .9); }
+    }
+    .memcard.leaving.quick { transition: opacity .7s ease; }
+    .memcard.leaving.quick .memart { animation-duration: .7s; }
+    @media (prefers-reduced-motion: reduce) { .memcard.leaving { transition: opacity .7s ease; } .memcard.leaving .memart { animation: none; } }
     .memart { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 4px; line-height: 1.04;
-      color: #EAF2EC; /* PINNED bright — the card is always dark; theme vars went dark-on-dark here */ white-space: pre; margin: 0; letter-spacing: 0; max-width: 100%; overflow: hidden; }
+      color: #F6EDDD; /* PINNED bright — the card is always dark; theme vars went dark-on-dark here */ white-space: pre; margin: 0; letter-spacing: 0; max-width: 100%; overflow: hidden; }
     .memname { color: #ffffff; font-weight: 800; font-size: 13.5px; letter-spacing: .3px; margin-top: 4px; }
-    .memded { color: #a3c1b4; font-size: 11px; text-align: center; line-height: 1.65; max-width: 296px; }
+    .memded { color: #dcc7a4; font-size: 11px; text-align: center; line-height: 1.65; max-width: 296px; }
     .memhint { position: absolute; bottom: 14px; left: 0; right: 0; text-align: center;
-      color: rgba(139, 149, 166, .45); font-size: 10px; letter-spacing: .3px; }
+      color: rgba(214, 190, 150, .45); font-size: 10px; letter-spacing: .3px; }
     .memclose { position: absolute; top: 8px; right: 11px; background: transparent; color: rgba(255,255,255,.55); font-size: 20px; line-height: 1; }
     .memclose:hover { color: #fff; }
     .updnote { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; margin: 0 0 10px; padding: 8px 10px; border-radius: var(--r-sm); background: var(--coral-100); color: var(--ink); font-size: 12px; line-height: 1.4; }

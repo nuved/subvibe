@@ -2434,13 +2434,27 @@ async function load() {
     el("memName").textContent = "In memory of " + tr.name;
     el("memDed").textContent = tr.dedication;
     const card = el("memoryCard");
+    clearTimeout(leaveT); clearTimeout(goneT);
+    card.classList.remove("leaving", "quick");
     card.hidden = false;
     // Double rAF: the card must PAINT at opacity 0 before .show lands, or the
     // 1.5s fade-in is skipped and it snaps into view.
     requestAnimationFrame(() => requestAnimationFrame(() => card.classList.add("show")));
+    leaveT = setTimeout(() => leave(false), 1500 + STAY_MS); // it leaves by itself, slowly
+  }
+  // Leaving: the slow farewell by itself (about 4 s, see .memcard.leaving), or a short fade on a click.
+  const STAY_MS = 9000;
+  let leaveT = 0, goneT = 0;
+  function leave(quick) {
+    const c = el("memoryCard");
+    if (c.hidden) return;
+    clearTimeout(leaveT); clearTimeout(goneT);
+    c.classList.toggle("quick", !!quick);
+    c.classList.add("leaving"); c.classList.remove("show");
+    goneT = setTimeout(() => { c.hidden = true; c.classList.remove("leaving", "quick"); }, quick ? 800 : 4200);
   }
   // The whole card closes it (the bottom hint says so); the × stays for instinct.
-  const closeCard = () => { const c = el("memoryCard"); c.classList.remove("show"); c.hidden = true; };
+  const closeCard = () => leave(true);
   const close = el("memClose");
   if (close) close.addEventListener("click", closeCard);
   el("memoryCard").addEventListener("click", closeCard);
