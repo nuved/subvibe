@@ -39,6 +39,15 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (msg.type === "LIVE_START") liveStart(msg);
   else if (msg.type === "LIVE_SYNC") { lvSync = String(msg.sync || "auto"); applyLiveSync(); }
   else if (msg.type === "LIVE_STOP") liveStop("stopped");
+  else if (msg.type === "LIVE_RENOTE") {
+    // The tab moved on to another video. The note is about the old one and Google takes a note
+    // only when a session opens, so the session is renewed with the new note, the way a GoAway
+    // renews it: the capture goes on and the gap is one handshake.
+    if (!lvRunning || !lvCfg || !lvWs || String(msg.instruction || "") === String(lvCfg.instruction || "")) return;
+    lvCfg.instruction = String(msg.instruction || "");
+    lvRenewing = true;
+    try { lvWs.close(1000, "new video"); } catch {}
+  }
 });
 
 const lvState = (running, error, stage) => chrome.runtime.sendMessage({ type: "LIVE_STATE", running, error: error || null, stage: stage || null, stats: lvStats && running ? { secs: Math.round((Date.now() - lvStats.t0) / 1000), upSecs: Math.round(lvStats.upSamples / 16000), heard: lvStats.textIn, spoke: lvStats.textOut, voiceSecs: Math.round(lvStats.voiceMs / 1000), loudSecs: Math.round(lvStats.loudMs / 1000), heardTail: lvStats.heardTail, chunks: lvChunksN, ints: lvIntsN, ctx: lvCtxOut ? lvCtxOut.state : "—", tgt: lvCfg ? lvCfg.targetCode : "?", idleSecs: lvLastActivityAt ? Math.round((Date.now() - lvLastActivityAt) / 1000) : 0, lagMs: lvLagMs, syncMs: lvDelay ? Math.round(lvSyncSecs() * 1000) : null } : null });
@@ -442,18 +451,23 @@ function mergeStreamText(chan, prev, add) {
   return prev + add;                                    // pure delta
 }
 
-// Long monologues would wrap the overlay into a wall — display the tail only,
-// cut at a word boundary.
-function displayTail(s, cap) {
-  s = s.trim();
-  if (s.length <= cap) return s;
-  const cut = s.slice(s.length - cap);
-  const sp = cut.indexOf(" ");
-  return "…" + (sp > 0 ? cut.slice(sp + 1) : cut);
+// The part of a growing transcript that is on screen. The text is cut into pages from its
+// START, at word ends (and at a sentence end once a page is more than half full), and the
+// last page is shown: a page only grows at its end, so the words already on screen stay where
+// they are. The tail window used before moved its start with every new word, so the whole
+// block re-wrapped several times a second while saying the same thing (operator, 2026-12-04).
+function displayPage(s, cap) {
+  let page = "";
+  for (const w of String(s || "").trim().split(/\s+/).filter(Boolean)) {
+    const full = page.length + 1 + w.length > cap;
+    const sentenceDone = page.length >= cap * 0.55 && /[.!?\u061f\u3002\u2026]["')\]]?$/.test(page);
+    page = page && (full || sentenceDone) ? w : page ? page + " " + w : w;
+  }
+  return page;
 }
 
 function sendLiveText(final) {
-  const orig = displayTail(lvTurn.orig, 180), out = displayTail(lvTurn.out, 180);
+  const orig = displayPage(lvTurn.orig, 90), out = displayPage(lvTurn.out, 90);
   if (orig || out) chrome.runtime.sendMessage({ type: "LIVE_TEXT", original: orig, translated: out, partial: !final });
   if (final) lvTurn = { orig: "", out: "" };
 }

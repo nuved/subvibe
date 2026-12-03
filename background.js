@@ -2318,6 +2318,25 @@ function liveBriefPrompt(target) {
 }
 const liveBriefBusy = new Map();
 let liveNoteText = ""; // what this session's interpreter was told; the popup shows it
+// The note is written for one video. When the Live tab moves on to another (the next video in a
+// list, a click on a suggestion) the session used to keep the first video's title and briefing
+// for as long as it ran. The worker writes a new note and the capture page renews with it.
+let liveBegin = null, liveUrlKey = "", liveRenoteT = 0, liveNoteRefused = false;
+const liveKeyOf = (u) => { try { const x = new URL(u); return x.origin + x.pathname + (x.searchParams.get("v") ? "?v=" + x.searchParams.get("v") : ""); } catch { return String(u || ""); } };
+chrome.tabs.onUpdated.addListener((tabId, info) => {
+  if (!liveActive || tabId !== liveTabId || !info.url || !liveBegin || liveNoteRefused) return;
+  const k = liveKeyOf(info.url);
+  if (k === liveUrlKey) return;
+  liveUrlKey = k;
+  clearTimeout(liveRenoteT);
+  liveRenoteT = setTimeout(async () => { // the new page needs a moment to have its title and captions
+    if (!liveActive || tabId !== liveTabId || !liveBegin) return;
+    const note = await liveNote(liveBegin, tabId);
+    if (!liveActive || tabId !== liveTabId || !note.instruction || note.instruction === liveNoteText) return;
+    liveNoteText = note.instruction;
+    chrome.runtime.sendMessage({ type: "LIVE_RENOTE", instruction: note.instruction }).catch(() => {});
+  }, 3000);
+});
 function liveBrief(key, cx, target, targetCode) {
   const id = "livebrief:" + cx.base + "|" + targetCode;
   if (liveBriefBusy.has(id)) return liveBriefBusy.get(id);
@@ -3172,6 +3191,8 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
             liveTabId = tabs && tabs[0] ? tabs[0].id : null;
           }
           liveActive = true;
+          liveBegin = { target: msg.target, targetCode: msg.targetCode, model: msg.model }; liveNoteRefused = false; liveUrlKey = "";
+          if (liveTabId != null) chrome.tabs.get(liveTabId).then((t) => { if (!liveUrlKey) liveUrlKey = liveKeyOf(t && t.url); }).catch(() => {});
           let note = { instruction: "", briefed: false };
           try {
             // Asked for before the capture page opens, so the two waits overlap; it is read
@@ -3565,7 +3586,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           }
           break;
         }
-        case "LIVE_NOTE_DROPPED": liveNoteText = ""; sendResponse({ ok: true }); break; // capture page → Google refused the setup with the note
+        case "LIVE_NOTE_DROPPED": liveNoteText = ""; liveNoteRefused = true; sendResponse({ ok: true }); break; // capture page → Google refused the setup with the note
         case "LIVE_SYNC": sendResponse({ ok: true }); break; // popup → the capture page hears it directly; nothing to do here
         case "TIPS_ESTIMATE": {
           // What one tip call costs on the provider in use, from its last 20 tip calls (null before the first).
