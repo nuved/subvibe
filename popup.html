@@ -231,9 +231,13 @@
     .wdot.done { background: var(--teal-600); }
 
     /* The version line doubles as the tribute's door: park the mouse on it and
-       the 2.5s color/glow transition IS the countdown — full mint = unlocked. */
-    header .ver { color: var(--muted); font-size: 10px; margin: 1px 0 0; transition: color 2.5s ease, text-shadow 2.5s ease; }
-    header .ver.arming { color: #7fe0b0; text-shadow: 0 0 9px rgba(127, 224, 176, .55); }
+       the 2.5s color/glow transition IS the countdown (the logo is a door too). */
+    header .ver { color: var(--muted); font-size: 10px; margin: 1px 0 0; transition: color .6s ease, text-shadow .6s ease, letter-spacing .6s ease; }
+    /* Candle-light, not mint: a deep gold on the cream page with a warm halo, and the logo lights with it.
+       It builds over the 2.5 s of the hold and lets go quickly. */
+    header .ver.arming { color: #a8650a; text-shadow: 0 0 6px rgba(255, 190, 70, .95), 0 0 16px rgba(240, 150, 30, .6); letter-spacing: .04em; transition-duration: 2.5s; }
+    header img { transition: box-shadow .6s ease, transform .6s ease, filter .6s ease; }
+    header img.arming { box-shadow: 0 0 0 3px rgba(255, 196, 84, .9), 0 0 18px 7px rgba(240, 150, 30, .7), 0 0 44px 14px rgba(224, 96, 52, .35); transform: scale(1.08); filter: saturate(1.15) brightness(1.05); transition-duration: 2.5s; }
 
     /* toggle switch */
     .switch { position: relative; display: inline-block; width: 38px; height: 22px; flex: none; }

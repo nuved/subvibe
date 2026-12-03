@@ -2414,7 +2414,7 @@ async function load() {
   renderDecks();
 }
 
-// ── hidden tribute: tap the logo three times, or hold the version line ────────
+// ── hidden tribute: tap the logo three times, or rest the mouse on the logo or the version line ──
 // In memory of Agha Mansoor. The portrait + words live in shared/tribute.js
 // (window.SV_TRIBUTE), loaded before this script. The header's version line
 // (v1330.2 · Mansoor — his year, his name) is the quiet door: park the mouse on
@@ -2449,12 +2449,16 @@ async function load() {
   const ver = el("verTag");
   if (ver) {
     try { const m = chrome.runtime.getManifest(); ver.textContent = "v" + (m.version_name || m.version); } catch { ver.textContent = ""; }
+    // Resting the mouse on the logo opens it too (operator, 2026-12-03: "when I keep the mouse on logo ...
+    // for my father"); until then only the version line did. Both light the logo and his name together.
     let holdT = 0;
-    ver.addEventListener("mouseenter", () => {
-      ver.classList.add("arming"); // starts the 2.5s color/glow "unlocking" cue
-      holdT = setTimeout(() => { ver.classList.remove("arming"); showMemory(); }, 2500);
-    });
-    ver.addEventListener("mouseleave", () => { ver.classList.remove("arming"); clearTimeout(holdT); });
+    const arm = () => {
+      clearTimeout(holdT);
+      ver.classList.add("arming"); logo.classList.add("arming"); // the 2.5s warming glow is the countdown
+      holdT = setTimeout(() => { disarm(); showMemory(); }, 2500);
+    };
+    const disarm = () => { ver.classList.remove("arming"); logo.classList.remove("arming"); clearTimeout(holdT); };
+    for (const door of [ver, logo]) { door.addEventListener("mouseenter", arm); door.addEventListener("mouseleave", disarm); }
   }
 })();
 
