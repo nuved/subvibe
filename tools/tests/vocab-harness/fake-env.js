@@ -4,7 +4,7 @@
   const SPLIT = new URLSearchParams(location.search).get("split");   // a sentence split across two cues (buildGroups breaks it)
   const RUNAWAY = new URLSearchParams(location.search).get("runaway"); // many cues, NO sentence punctuation (slow-German ASR)
   const settings = {
-    enabled: true, targets: ["en"], showOriginal: true, hideNative: true, karaokeHl: true,
+    apiKey: "test-key", enabled: true, targets: ["en"], showOriginal: true, hideNative: true, karaokeHl: true,
     karaokeStyle: new URLSearchParams(location.search).get("hl") || "classic",
     translationProvider: "openai", apiKey: "sk-test", debugHud: false,
     position: "bottom", size: "md", stylePreset: "classic", styleCustom: {}, syncOffset: 0,

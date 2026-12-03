@@ -138,9 +138,13 @@
   // layers this clip's own changes on top — so a tweak on one video (or live channel)
   // never bleeds onto another. sync defaults to 0 per clip.
   async function getSettings() {
-    const s = await chrome.storage.local.get(["enabled", "translateOn", "targets", "showOriginal", "bigLine", "hideNative", "position", "linePositions", "size", "stylePreset", "styleCustom", "syncOffset", "karaokeHl", "karaokeStyle", "storyBoard", "tipsAhead", "tmdbKey", "audioFallback", "audioDeviceId", "translationProvider", "debugHud", "clipOverrides", "geminiKey"]);
-    const { clipOverrides, geminiKey, ...flat } = s;
+    const s = await chrome.storage.local.get(["enabled", "translateOn", "targets", "showOriginal", "bigLine", "hideNative", "position", "linePositions", "size", "stylePreset", "styleCustom", "syncOffset", "karaokeHl", "karaokeStyle", "storyBoard", "tipsAhead", "tmdbKey", "audioFallback", "audioDeviceId", "translationProvider", "debugHud", "clipOverrides", "geminiKey", "apiKey", "anthropicKey"]);
+    const { clipOverrides, geminiKey, apiKey, anthropicKey, ...flat } = s;
     liveKeySaved = !!geminiKey; // only whether there is one: tellNoCaptions may point at Live Translate
+    // Same for the text engines, by the rule the worker uses (background.js providerOf/keyFor):
+    // Claude needs the Anthropic key, Claude Code is its own key, anything else needs OpenAI's.
+    const tp = flat.translationProvider;
+    textKeySaved = tp === "claude" ? !!anthropicKey : tp === "claude-cli" && svHas("bridge") ? true : !!apiKey;
     // The language belongs to the person, not to one video: an old per-video copy of it is ignored.
     const { targets: _t, liveTarget: _l, liveTargetPicked: _p, ...ov } = (clipOverrides && clipOverrides[clipBaseId()]) || {};
     const merged = { ...DEFAULTS, ...flat, ...ov };
@@ -150,7 +154,15 @@
     // on, the lines are still translated and the translation sits under each sentence
     // there (trOffVideo) — a learner needs the meaning somewhere. Board off: no
     // target at all, so not a single line is sent to the translator.
+    merged.myLang = (merged.targets || [])[0] || ""; // the person's language, also when nothing is sent to a translator
     if (merged.translateOn === false) { merged.showOriginal = true; if (merged.storyBoard === false) merged.targets = []; else merged.trOffVideo = true; }
+    merged.origWanted = merged.showOriginal; // what Live's own lines go by (below may force the original on)
+    // No key for the text engine (a Google key alone is the common case since Live): nothing
+    // is sent to a translator, so no "Translation failed: no key" flashes on every batch, and
+    // the video shows the spoken line, as the popup says. While Live runs, its transcript is
+    // the translation and takes the screen (liveOwnsText).
+    liveOwnsText = false;
+    if (merged.translateOn !== false && !textKeySaved) { merged.noTextKey = true; merged.showOriginal = true; merged.targets = []; liveOwnsText = true; }
     return merged;
   }
 
@@ -1318,11 +1330,12 @@
     applyHideNative(settings.hideNative);
     // The site already said this video has no track: say so now, not after the 32 s wait.
     if (noCaptionsState(video) === "none") { if (!settings.audioFallback || !settings.audioDeviceId) tellNoCaptions(video); }
-    else setStatus(`Translating into ${targets.map(langLabel).join(" · ")} as captions appear.` + (ccNudge ? "" : " Nothing showing? Turn on CC in the player."));
+    else setStatus((targets.length ? `Translating into ${targets.map(langLabel).join(" · ")} as captions appear.` : "Showing the spoken line as captions appear.") + (ccNudge ? "" : " Nothing showing? Turn on CC in the player."));
   }
 
   // ─── no captions: one calm line, once per video (wording: shared/nocaps.js) ───
   var liveKeySaved = false; // set by getSettings (var: getSettings sits above this line)
+  var textKeySaved = false, liveOwnsText = false; // same: is there a key the text engine can use; does Live's transcript stand in for it
   var clipTracks = null;    // how many caption tracks the site listed for this clip; null = not known
   var noCapsToldFor = "";
   function noCaptionsState(video) {
@@ -3977,11 +3990,13 @@
     if (!overlay) return;
     const rows = overlay.querySelectorAll(".copilot-subs__line");
     const ro = rows[0], rt = rows[1];
+    // Subtitles "Off" means off here too: the voice goes on, nothing is written on the video.
+    if (!settings.enabled) { rows.forEach((r) => (r.style.display = "none")); return; }
     if (ro) {
-      if (settings.showOriginal && orig) { setLineText(ro, orig); ro.style.display = "block"; ro.dir = isRTL(orig) ? "rtl" : "ltr"; }
+      if (settings.origWanted && orig) { setLineText(ro, orig); ro.style.display = "block"; ro.dir = isRTL(orig) ? "rtl" : "ltr"; }
       else ro.style.display = "none";
     }
-    if (rt && out) { out = fixQ(out, (settings.targets && settings.targets[0]) || ""); setLineText(rt, out); rt.style.display = "block"; rt.dir = isRTL(out) ? "rtl" : "ltr"; }
+    if (rt && out) { out = fixQ(out, settings.myLang || ""); setLineText(rt, out); rt.style.display = "block"; rt.dir = isRTL(out) ? "rtl" : "ltr"; }
     // A quiet room keeps the last line ~8s, then the overlay clears until the
     // next spoken line — live has no cue end times to honor.
     clearTimeout(liveIdleT);
@@ -4077,6 +4092,7 @@
     if (adapter.stream) {
       const cueList = await waitFor(() => getAllCues(video), 3000);
       if (stale()) { dbgSub.stale = "start superseded (waiting for cues)"; return; }
+      if (cueList && cueList.length && liveMode && liveOwnsText) { dbgSub.adopt = "cuelist held back (live transcript is the translation)"; return; }
       if (cueList && cueList.length) { dbgSub.adopt = "cuelist(stream) " + cueList.length; liveYieldToCuelist(); await runCueListMode(settings, video, cueList, gen); return; }
       if (liveMode) { dbgSub.adopt = "scrape suppressed (live voice active)"; return; }
       dbgSub.adopt = "scrape (stream: no track cues yet)";
@@ -4093,11 +4109,13 @@
     // list for this clip, use it — full pre-translate lookahead, same as ZDF/DW.
     {
       const inter = getAllCues(video);
+      if (inter && inter.length && liveMode && liveOwnsText) { dbgSub.adopt = "cuelist held back (live transcript is the translation)"; return; }
       if (inter && inter.length) { dbgSub.adopt = "cuelist(file) " + inter.length; liveYieldToCuelist(); await runCueListMode(settings, video, inter, gen); return; }
       dbgSub.adopt = "file not usable at start #" + dbgSub.starts + (dbgSub.hold ? " (" + dbgSub.hold + ")" : "");
     }
 
-    setStatus("Loading captions…");
+    if (liveMode && liveOwnsText) { dbgSub.adopt = "captions not loaded (live transcript is the translation)"; return; }
+    if (!liveMode) setStatus("Loading captions…"); // not over a Live transcript: a changed setting restarts this and the line flashed
     let tracks = [];
     try { tracks = await adapter.getCaptionTracks(videoId); clipTracks = tracks.length; } catch { tracks = []; } // a throw leaves "not known"
     // THE await that bit in production: getCaptionTracks is a real network call,
@@ -4118,7 +4136,7 @@
         // Turn ON the player's CC: that makes YouTube fetch its real caption file
         // (with the token), which we intercept and upgrade to perfect-sync with
         // pre-translation. Until then, scrape the on-screen captions line by line.
-        setStatus("Looking for this video's captions…");
+        if (!liveMode) setStatus("Looking for this video's captions…");
         if (liveMode) { dbgSub.adopt = "scrape suppressed (live voice active)"; return; }
         dbgSub.adopt = "scrape (direct download empty) at start #" + dbgSub.starts;
         await startStream(settings, video, gen);
@@ -4253,7 +4271,9 @@
         // that's the only text source there is.
         // Heartbeats repeat running:true every 2s — announce the takeover ONCE
         // (the re-announcing toast was flashing on the video every beat).
-        if (cueListActive && !liveMode) { if (!liveVoiceOnly) { liveVoiceOnly = true; setStatus("Live Translate — voice over your subtitles."); } }
+        // Without a key for the text engine those subtitles are the original only: the transcript
+        // carries the translation, so it takes the screen (liveEnter tears the caption engine down).
+        if (cueListActive && !liveMode && !liveOwnsText) { if (!liveVoiceOnly) { liveVoiceOnly = true; setStatus("Live Translate — voice over your subtitles."); } }
         else if (!liveVoiceOnly) liveEnter(); // take the stage immediately — silence the scrape engine
       }
       if (msg.error) setStatus("Live: " + msg.error, true);

@@ -1,7 +1,7 @@
 // chrome stub + YouTube-shaped adapter for the adoption harness.
 (function () {
   const settings = {
-    enabled: true, targets: ["fa"], showOriginal: true, hideNative: true, karaokeHl: true,
+    apiKey: "test-key", enabled: true, targets: ["fa"], showOriginal: true, hideNative: true, karaokeHl: true,
     translationProvider: "openai", apiKey: "sk-test", debugHud: true,
     position: "bottom", size: "md", stylePreset: "classic", styleCustom: {}, syncOffset: 0,
   };

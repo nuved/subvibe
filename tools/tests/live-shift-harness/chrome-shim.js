@@ -2,7 +2,7 @@
 // In-memory storage.local with onChanged; canned background-worker replies —
 // TRANSLATE echoes "EN·<line>" so the display provably renders per-cue output.
 (function () {
-  const store = {};
+  const store = { apiKey: "test-key" };
   const changedListeners = [];
   const msgListeners = [];
 

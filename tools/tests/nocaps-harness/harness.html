@@ -30,7 +30,7 @@
   const a = window.__copilotAdapters[0];
   if (window.__mode === "some") a.getCaptionTracks = async () => [{ languageCode: "en", name: "English", baseUrl: "https://example.invalid/t", kind: "", isDefault: true }];
   if (window.__mode === "unknown") a.getCaptionTracks = async () => { throw new Error("watch page: no player response"); };
-  chrome.storage.local.set({ storyBoard: false });
+  chrome.storage.local.set({ storyBoard: false, apiKey: "test-key" });
   if (Q.get("live")) chrome.storage.local.set({ geminiKey: "test-key" });
 </script>
 <script src="../../../shared/edition.js"></script>
