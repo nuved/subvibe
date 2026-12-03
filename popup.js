@@ -180,30 +180,27 @@ function refreshKeysSummary() {
   if (anyEmpty || anyFailed) el("keysDetails").open = true;
 }
 
-// ── Folded config remembers how you left it ─────────────────────────────────
-// The panel always reopens the way the user arranged it. Keys auto-open-on-attention
-// (hydrateKeys/refreshKeysSummary) still wins: it sets .open AFTER this runs, and that
-// programmatic toggle is saved too, which is fine — after fixing the key the user closes
-// it once.
-const FOLD_IDS = ["keysDetails", "voiceFold", "transFold", "lookFold", "timeFold"];
-async function initFolds() {
-  const { uiFold } = await chrome.storage.local.get("uiFold");
-  const st = uiFold || {};
-  for (const id of FOLD_IDS) {
-    const d = el(id);
-    if (!d) continue;
-    if (typeof st[id] === "boolean") d.open = st[id];
+// ── Folds start the way the page is written, every time ─────────────────────
+// A fold used to reopen the way it was left, so one opened once stayed open for ever and the popup grew
+// long and confusing (operator, 2026-12-04). Now each visit starts tidy: the folds are closed, except the
+// looks on the Style tab and the keys on the Keys tab, which are those tabs' own content. Within a tab
+// the folds are an accordion (name="…" in popup.html) and they move smoothly (details.customize there).
+// "settled" marks a fold that has finished opening, so a menu inside it is no longer clipped.
+function initFolds() {
+  chrome.storage.local.remove("uiFold"); // the old memory
+  for (const d of document.querySelectorAll("details.customize")) {
+    let t = 0;
+    if (d.open) d.classList.add("settled");
     d.addEventListener("toggle", () => {
-      const cur = {};
-      for (const i of FOLD_IDS) { const x = el(i); if (x) cur[i] = x.open; }
-      chrome.storage.local.set({ uiFold: cur });
+      clearTimeout(t); d.classList.remove("settled");
+      if (d.open) t = setTimeout(() => d.classList.add("settled"), 460);
     });
   }
 }
 
 // ── tabs: Subtitles / Style / Learn, plus Keys (opened only via the header gear).
 // Header, scope bar and the This-video strip stay visible above whichever tab is
-// open; the choice persists like uiFold.
+// open; the chosen tab is remembered (uiTab).
 const TABS = ["translate", "style", "learn", "keys"]; // keys reachable via gear only
 function selectTab(name) {
   if (!TABS.includes(name)) name = "translate"; // heals stored "dub" (old default) or any unknown/absent value
@@ -2433,6 +2430,7 @@ async function load() {
     el("memArt").textContent = tr.portrait;
     el("memName").textContent = "In memory of " + tr.name;
     el("memDed").textContent = tr.dedication;
+    if (tr.verse) { el("memVerse").textContent = tr.verse.fa.join("\n"); el("memVerseEn").textContent = tr.verse.en; }
     const card = el("memoryCard");
     clearTimeout(leaveT); clearTimeout(goneT);
     card.classList.remove("leaving", "quick");
@@ -2443,7 +2441,7 @@ async function load() {
     leaveT = setTimeout(() => leave(false), 1500 + STAY_MS); // it leaves by itself, slowly
   }
   // Leaving: the slow farewell by itself (about 4 s, see .memcard.leaving), or a short fade on a click.
-  const STAY_MS = 9000;
+  const STAY_MS = 14000; // long enough to read the words and the verse
   let leaveT = 0, goneT = 0;
   function leave(quick) {
     const c = el("memoryCard");

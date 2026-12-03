@@ -1870,8 +1870,7 @@ async function snapViaCapture(tab) {
 // pane, with the key list unfolded). openPopup works from this message; where it doesn't
 // (Firefox, an unfocused window) the popup opens as a tab instead.
 async function openKeys(tab) {
-  const { uiFold } = await chrome.storage.local.get("uiFold");
-  await chrome.storage.local.set({ uiTab: "keys", uiFold: { ...(uiFold || {}), keysDetails: true } });
+  await chrome.storage.local.set({ uiTab: "keys" }); // the keys fold is open as written (popup.html)
   try { await chrome.action.openPopup(tab && tab.windowId != null ? { windowId: tab.windowId } : undefined); return { ok: true, how: "popup" }; } catch (e) {}
   try { await chrome.tabs.create({ url: chrome.runtime.getURL("popup.html"), index: tab && tab.index != null ? tab.index + 1 : undefined }); return { ok: true, how: "tab" }; } catch (e) { return { ok: false }; }
 }

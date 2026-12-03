@@ -115,9 +115,9 @@ const STATES = [
     liveIsMine = true;
     liveNoteShow('You are interpreting the sound of a video into Persian for one listener who is watching it. The video is titled "LIVE: Breaking News".');
     liveUI(true, "Speaking Persian. The voice runs 0.5 s behind.");
-    document.querySelectorAll('[data-pane="translate"] details, #liveSettingsFold').forEach((d) => { d.open = true; });
+    document.querySelectorAll('[data-pane="translate"] details, #liveSettingsFold').forEach((d) => { d.removeAttribute("name"); d.open = true; }); // name="…" makes them an accordion: one at a time
   }],
-  ["style tab, folds open", () => { liveUI(false, ""); selectTab("style"); document.querySelectorAll('[data-pane="style"] details').forEach((d) => { d.open = true; }); }],
+  ["style tab, folds open", () => { liveUI(false, ""); selectTab("style"); document.querySelectorAll('[data-pane="style"] details').forEach((d) => { d.removeAttribute("name"); d.open = true; }); }],
 ];
 
 const prof = fs.mkdtempSync(path.join(os.tmpdir(), "sv-layout-"));
@@ -132,7 +132,7 @@ try {
   await page.waitForTimeout(1500);
   if (shots) fs.mkdirSync(shots, { recursive: true });
   for (const [name, prep] of STATES) {
-    await page.evaluate(prep); await page.waitForTimeout(350);
+    await page.evaluate(prep); await page.waitForTimeout(700); // folds take 0.42 s to open
     const m = await page.evaluate(measure);
     out[name] = m;
     console.log("\n== " + name + " (popup " + m.width + " px wide, " + m.boxes.length + " elements, " + m.findings.length + " findings)");

@@ -445,6 +445,16 @@
       border-radius: 6px; background: var(--panel); flex: none; }
     .sizeval { min-width: 38px; text-align: right; color: var(--muted); font-weight: 600; font-size: 11.5px; }
     details.customize { border-top: 0; margin-top: 10px; }
+    /* A fold opens and closes smoothly, and the folds of one tab (name="…") are an accordion: opening one
+       closes the other with the same motion. Nothing stays open for the next visit (popup.js, initFolds).
+       Operator, 2026-12-04: a fold stayed open for ever and the page became confusing.
+       The content is clipped only while it moves: a settled fold lets a menu inside it hang over its edge. */
+    :root { interpolate-size: allow-keywords; }
+    details.customize::details-content { block-size: 0; opacity: 0; overflow: clip;
+      transition: block-size .42s cubic-bezier(.22, .8, .24, 1), opacity .34s ease, content-visibility .42s allow-discrete; }
+    details.customize[open]::details-content { block-size: auto; opacity: 1; }
+    details.customize.settled[open]::details-content { overflow: visible; }
+    @media (prefers-reduced-motion: reduce) { details.customize::details-content { transition: none; } }
     details.customize > summary { display: flex; align-items: center; gap: 7px; padding: 8px 10px;
       background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius);
       font-size: 12.5px; color: var(--text2); }
@@ -452,7 +462,7 @@
     /* line-art chevron: points down when the fold will expand downward, up to collapse */
     /* same line-art chevron as the selects, drawn with a mask so it takes the text colour */
     details.customize > summary::after { content: ""; float: none; margin-left: auto; flex: none; width: 10px; height: 6px;
-      background: var(--muted); transition: transform .15s;
+      background: var(--muted); transition: transform .42s cubic-bezier(.22, .8, .24, 1);
       -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / 10px 6px no-repeat;
               mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / 10px 6px no-repeat; }
     details.customize[open] > summary::after { content: ""; transform: rotate(180deg); }
@@ -556,13 +566,13 @@
        and dissolves into the light, and only then the dark lets the popup back. A click leaves sooner. */
     .memcard { position: fixed; inset: 0; z-index: 50; display: flex; cursor: default;
       background: radial-gradient(circle at 50% 62%, #33210d 0%, #170f07 46%, #000 84%);
-      flex-direction: column; align-items: center; justify-content: center; gap: 18px; padding: 16px;
+      flex-direction: column; align-items: center; justify-content: center; gap: 13px; padding: 16px 16px 34px;
       opacity: 0; transition: opacity 1.5s ease; }
     .memcard.show { opacity: 1; }
     .memcard[hidden] { display: none; }
     .memcard.leaving { opacity: 0; transition: opacity 1.6s ease-in 2.4s; pointer-events: none; }
-    .memcard .memname, .memcard .memded, .memcard .memhint, .memcard .memclose { transition: opacity 1.2s ease; }
-    .memcard.leaving .memname, .memcard.leaving .memded, .memcard.leaving .memhint, .memcard.leaving .memclose { opacity: 0; }
+    .memcard .memname, .memcard .memded, .memcard .memverse, .memcard .memhint, .memcard .memclose { transition: opacity 1.2s ease; }
+    .memcard.leaving .memname, .memcard.leaving .memded, .memcard.leaving .memverse, .memcard.leaving .memhint, .memcard.leaving .memclose { opacity: 0; }
     .memcard.leaving .memart { animation: memrise 3.6s ease-in forwards; }
     @keyframes memrise {
       0%   { opacity: 1; transform: none; filter: blur(0); color: #F6EDDD; text-shadow: none; }
@@ -576,6 +586,11 @@
       color: #F6EDDD; /* PINNED bright — the card is always dark; theme vars went dark-on-dark here */ white-space: pre; margin: 0; letter-spacing: 0; max-width: 100%; overflow: hidden; }
     .memname { color: #ffffff; font-weight: 800; font-size: 13.5px; letter-spacing: .3px; margin-top: 4px; }
     .memded { color: #dcc7a4; font-size: 11px; text-align: center; line-height: 1.65; max-width: 296px; }
+    /* his verse: two half-lines in Persian, the English under them */
+    .memverse { text-align: center; margin-top: -4px; }
+    .memverse p { margin: 0; }
+    #memVerse { color: #f1cf8a; font-family: Vazirmatn, Vazir, Tahoma, sans-serif; font-size: 13px; line-height: 1.75; white-space: pre-line; }
+    #memVerseEn { color: rgba(220, 199, 164, .7); font-size: 10.5px; font-style: italic; margin-top: 3px; max-width: 300px; }
     .memhint { position: absolute; bottom: 14px; left: 0; right: 0; text-align: center;
       color: rgba(214, 190, 150, .45); font-size: 10px; letter-spacing: .3px; }
     .memclose { position: absolute; top: 8px; right: 11px; background: transparent; color: rgba(255,255,255,.55); font-size: 20px; line-height: 1; }
@@ -712,7 +727,7 @@
 
   <!-- Translation options -->
   <section>
-    <details class="customize" id="transFold">
+    <details class="customize" id="transFold" name="subFolds">
       <summary>Translation options <span class="hint" id="transVal"></span></summary>
       <div class="lbl" style="margin-top:9px;">Subtitle languages <span class="hint">the first is yours; add one for a second line</span></div>
       <div class="chips" id="chips"></div>
@@ -733,7 +748,7 @@
   <!-- Advanced — the subtitle-engine debug overlay. Belongs with translation
        (it inspects the caption/cuelist engine), so it lives in this tab. -->
   <section>
-    <details class="customize" id="advFold">
+    <details class="customize" id="advFold" name="subFolds">
       <summary>Advanced <span class="hint">debug overlay</span></summary>
       <div class="row" style="margin-top:7px;">
         <label class="switch"><input type="checkbox" id="dbgHud" /><span class="slider"></span></label>
@@ -756,7 +771,7 @@
          pressed, and that button shows the price first (content/dub.js paintTransport). -->
     <div id="filmModeBox">
     <section>
-      <details class="customize" id="dubFold">
+      <details class="customize" id="dubFold" name="subFolds">
         <summary>Film mode <span class="hint">a voice reads the subtitles · about $0.80 per 2 h</span></summary>
       <div class="row" style="margin-top:9px;">
         <label class="switch"><input type="checkbox" id="dubEnabled" /><span class="slider"></span></label>
@@ -810,7 +825,7 @@
   <div class="pane" data-pane="style" hidden>
   <!-- Appearance -->
   <section>
-    <details class="customize" id="lookFold">
+    <details class="customize" id="lookFold" name="styleFolds" open>
       <summary>Appearance <span class="hint" id="lookVal"></span></summary>
       <div class="prevwrap" id="stylePrev"><span class="prevtext" id="stylePrevText"></span><span class="prevtext" id="stylePrevTr" dir="auto"></span></div>
       <div class="presets" id="presetRow"></div>
@@ -894,7 +909,7 @@
 
   <!-- Timing -->
   <section>
-    <details class="customize" id="timeFold">
+    <details class="customize" id="timeFold" name="styleFolds">
       <summary>Position &amp; timing <span class="hint" id="timeVal"></span></summary>
       <div class="row" style="margin-top:8px;">
         <span style="min-width:58px; color:var(--muted);">Position</span>
@@ -1137,6 +1152,7 @@
     <pre id="memArt" class="memart"></pre>
     <div id="memName" class="memname"></div>
     <div id="memDed" class="memded"></div>
+    <div class="memverse"><p id="memVerse" dir="rtl" lang="fa"></p><p id="memVerseEn"></p></div>
     <div class="memhint">Click anywhere to return</div>
   </div>
 
