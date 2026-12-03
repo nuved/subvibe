@@ -51,19 +51,8 @@ let clipBase = null;
 let clipOverrides = {};
 let clipLoadSeq = 0; // guards loadThisVideo()'s async audioRows() fills against a stale re-run (e.g. Clear cache)
 const CLIP_FIELDS = ["targets", "showOriginal", "position", "size", "syncOffset", "linePositions"];
-// The sites this package runs on. Only the ones its own manifest lists are shown: the store
-// package's manifest has no X and no LinkedIn Learning (build.sh --store).
-const MANIFEST_SITES = (chrome.runtime.getManifest().content_scripts || []).flatMap((c) => c.matches || []).join(" ");
-const SUPPORTED_SITES = [
-  ["YouTube", /(^|\.)youtube\.com$/, "youtube.com"],
-  ["Netflix", /(^|\.)netflix\.com$/, "netflix.com"],
-  ["Prime Video", /(^|\.)(primevideo\.com|amazon\.de)$/, "primevideo.com"],
-  ["ZDF", /(^|\.)zdf\.de$/, "zdf.de"],
-  ["DW", /(^|\.)dw\.com$/, "dw.com"],
-  ["Udemy", /(^|\.)udemy\.com$/, "udemy.com"],
-  ["X", /(^|\.)(x\.com|twitter\.com)$/, "//x.com"],
-  ["LinkedIn Learning", /(^|\.)linkedin\.com$/, "linkedin.com"],
-].filter(([, , inManifest]) => MANIFEST_SITES.includes(inManifest));
+// The sites this package runs on (shared/sites.js): only the ones its own manifest lists.
+const SUPPORTED_SITES = SV_SITES.inPackage(chrome.runtime.getManifest());
 async function activeTabHost() {
   const tabs = await chrome.tabs.query({ active: true, currentWindow: true }).catch(() => []);
   // tab.url is exposed only where we hold host permissions — i.e. exactly on supported sites.
@@ -249,6 +238,8 @@ function updateSetupHero(s) {
 }
 const liveKeyInputs = () => ({ apiKey: el("apiKey").value, anthropicKey: el("anthropicKey").value, geminiKey: el("geminiKey").value });
 el("finishSetup").addEventListener("click", () => selectTab("keys"));
+// The welcome page opens by itself only once, on install; these links bring it back.
+for (const a of document.querySelectorAll(".openWelcome")) a.addEventListener("click", (e) => { e.preventDefault(); chrome.tabs.create({ url: chrome.runtime.getURL("welcome.html") }); });
 // Learn tab: every line explained with ? on this video, gathered as one Study sheet in the Shot editor.
 el("lnTipsSheet").addEventListener("click", () => {
   const st = el("lnTipsStatus");

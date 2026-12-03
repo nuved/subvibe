@@ -248,6 +248,7 @@
     .lbl a { color: var(--accent); font-weight: 500; font-size: 11px; text-decoration: none; }
     .lbl a:hover { text-decoration: underline; }
     .hint { color: var(--muted); font-weight: 400; font-size: 11px; }
+    .setuplink { display: block; margin-top: 8px; text-align: center; font-size: 12px; color: var(--muted); }
     .livenote { margin-top: 6px; font-size: 11px; color: var(--muted); }
     .livenote > summary { cursor: pointer; }
     .livenote > p { margin: 4px 0 0; line-height: 1.45; color: var(--ink, inherit); overflow-wrap: anywhere; }
@@ -590,6 +591,7 @@
         <div class="check-row"><span class="ok">✓</span> Free styled captions — active</div>
         <div class="check-row" id="setupKeyLine"><span class="todo">○</span> Translation &amp; Live — need an API key</div>
         <button class="btn-primary" id="finishSetup" style="width:100%; margin-top:8px;">Finish setup (2 min)</button>
+        <a href="welcome.html" class="openWelcome setuplink">Or let the setup guide walk you through it →</a>
       </div>
       <button class="livebtn" id="liveBtn">▶ Start Live Translate</button>
       <p class="liveperm" id="livePerm">🔒 Capturing this tab's audio safely — no microphone access required.</p>
@@ -981,6 +983,7 @@
         <button type="button" class="segopt" data-theme-opt="auto"><b>Auto</b><small>follow system</small></button>
       </div>
     </div>
+    <a href="welcome.html" class="openWelcome setuplink" style="text-align:left;">Setup guide: language, keys, where to click →</a>
   </section>
   <!-- API keys — one place for every provider's key. The Dub and Translate tabs
        point here when the key their feature needs is missing. -->
@@ -1115,6 +1118,7 @@
   </div>
 
   <script src="shared/edition.js"></script>
+  <script src="shared/sites.js"></script>
   <script src="shared/theme.js"></script>
   <script src="shared/quotes.js"></script>
   <script src="shared/title.js"></script>

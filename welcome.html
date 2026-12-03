@@ -28,6 +28,20 @@
     .row { display: flex; gap: 10px; align-items: center; margin-top: 18px; flex-wrap: wrap; }
     .checks { display: flex; flex-direction: column; gap: 7px; margin: 16px 0; }
     #langSearch { max-width: 300px; }
+    .keycard { background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-sm); padding: 12px 14px; margin-top: 10px; }
+    .keycard .top { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+    .keycard .top b { font-size: 14.5px; }
+    .keycard .does { color: var(--ink-2); font-size: 13px; flex: 1; min-width: 180px; }
+    .keycard .top a, .back { color: var(--coral-600); font-weight: 600; font-size: 13px; text-decoration: none; white-space: nowrap; }
+    .keycard .line { display: flex; gap: 8px; margin-top: 8px; }
+    .keycard .line .field { flex: 1; font-family: ui-monospace, Menlo, monospace; }
+    .keymsg { min-height: 18px; margin-top: 5px; font-size: 12.5px; color: var(--ink-2); }
+    .keymsg.ok { color: var(--green-600); font-weight: 600; }
+    .keymsg.err { color: var(--amber-600); }
+    .pin { background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-sm); padding: 12px 14px; margin: 16px 0 4px; }
+    .pin b { display: block; margin-bottom: 2px; }
+    .back { background: none; border: 0; padding: 0; cursor: pointer; margin-left: auto; }
+    h2 { font: 700 13px/1.4 var(--ui); color: var(--ink-2); margin: 20px 0 0; }
   </style>
 </head>
 <body>
@@ -36,37 +50,52 @@
     <div class="stepdots"><i class="on" data-dot="1"></i><i data-dot="2"></i><i data-dot="3"></i></div>
 
     <section id="step1">
-      <h1>Welcome 👋 Which language do you want on screen?</h1>
-      <p class="sub">One question — this becomes your subtitle language everywhere. You can add more later.</p>
+      <h1>Which language do you want on screen?</h1>
+      <p class="sub">This becomes your subtitle language on every video. You can change it or add more later.</p>
       <input type="text" id="langSearch" class="field" placeholder="Search languages…" autocomplete="off" />
       <div class="grid" id="langGrid"></div>
-      <div class="row"><button class="btn-primary" id="next1" disabled>Continue →</button><button class="btn-secondary" id="skip1">Skip for now</button></div>
+      <div class="row"><button class="btn-primary" id="next1">Continue →</button></div>
     </section>
 
     <section id="step2" hidden>
-      <h1>Open any video — captions get beautiful, free</h1>
-      <p class="sub">Styled original captions cost nothing and need no account. Try it right now:</p>
-      <div class="sites"><span>▶ YouTube</span><span>Netflix</span><span>ZDF</span><span>ARD</span><span>Prime Video</span></div>
-      <div class="row">
-        <button class="btn-primary" id="tryYoutube">Try it on YouTube →</button>
-        <button class="btn-secondary" id="next2">I'll browse on my own</button>
+      <h1>Add a key to translate</h1>
+      <p class="sub">SubVibe has no account and no server: translation runs on your own key and you pay the provider directly, cents per video. One key is enough to start. Without any key you still get styled captions in the video's own language.</p>
+      <div class="keycard" data-provider="openai">
+        <div class="top"><b>OpenAI</b><span class="does">Translated subtitles.</span><a href="https://platform.openai.com/api-keys" target="_blank" rel="noopener">Get a key →</a></div>
+        <div class="line"><input type="password" class="field" placeholder="sk-…" autocomplete="off" spellcheck="false" aria-label="OpenAI key" /><button class="btn-secondary">Check</button></div>
+        <div class="keymsg" aria-live="polite"></div>
       </div>
+      <div class="keycard" data-provider="claude">
+        <div class="top"><b>Anthropic</b><span class="does">Translated subtitles, by Claude.</span><a href="https://console.anthropic.com/settings/keys" target="_blank" rel="noopener">Get a key →</a></div>
+        <div class="line"><input type="password" class="field" placeholder="sk-ant-…" autocomplete="off" spellcheck="false" aria-label="Anthropic key" /><button class="btn-secondary">Check</button></div>
+        <div class="keymsg" aria-live="polite"></div>
+      </div>
+      <div class="keycard" data-provider="gemini">
+        <div class="top"><b>Google Gemini</b><span class="does">Live voice: hear any video spoken in your language.</span><a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Get a key →</a></div>
+        <div class="line"><input type="password" class="field" placeholder="AIza…" autocomplete="off" spellcheck="false" aria-label="Google Gemini key" /><button class="btn-secondary">Check</button></div>
+        <div class="keymsg" aria-live="polite"></div>
+      </div>
+      <div class="row"><button class="btn-primary" id="next2">Continue →</button><button class="btn-secondary" id="skip2">No key yet</button><button class="back" data-back="1">← Language</button></div>
     </section>
 
     <section id="step3" hidden>
-      <h1>Unlock translation &amp; Live voice</h1>
-      <p class="sub">Bring your own key (OpenAI, Claude or Gemini) — you pay cents directly to the provider, nothing to us, and every translated video is cached so replays are free.</p>
-      <div class="checks">
-        <div class="check-row"><span class="ok">✓</span> Subtitle language — <b id="chosenLang" style="margin-left:4px;"></b></div>
-        <div class="check-row"><span class="todo">○</span> API key — connect when ready</div>
+      <h1>Now open a video</h1>
+      <p class="sub">SubVibe starts by itself when a video with captions plays on one of these sites:</p>
+      <div class="sites" id="siteList"></div>
+      <div class="checks" id="summary"></div>
+      <div class="pin">
+        <b>Where is SubVibe?</b>
+        Click the puzzle piece at the top right of the browser, then the pin next to SubVibe. Its icon then stays in the toolbar: click it while a video plays to change the language, the look of the captions, or your keys.
       </div>
       <div class="row">
-        <button class="btn-primary" id="openKeys">Connect a key</button>
-        <button class="btn-secondary" id="skipBtn">Later — start watching</button>
+        <button class="btn-primary" id="tryYoutube">Open YouTube →</button>
+        <button class="btn-secondary" id="doneBtn">Close this guide</button>
+        <button class="back" data-back="2">← Keys</button>
       </div>
     </section>
   </div>
   <script src="shared/langs.js"></script>
+  <script src="shared/sites.js"></script>
   <script src="welcome.js"></script>
 </body>
 </html>

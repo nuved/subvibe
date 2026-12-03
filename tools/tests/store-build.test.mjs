@@ -60,6 +60,12 @@ test("store: the edition file says store, the bridge's installer is not in the z
   assert.equal(store.version, source.version);
 });
 
+test("store: the setup guide and the popup name the six sites this package runs on", async () => {
+  await import("../../shared/sites.js");
+  assert.ok(names(storeZip).includes("shared/sites.js") && names(storeZip).includes("welcome.html"));
+  assert.deepEqual(globalThis.SV_SITES.inPackage(store).map(([n]) => n), ["YouTube", "Netflix", "Prime Video", "ZDF", "DW", "Udemy"]);
+});
+
 test("full: the manifest and the edition file are the repo's own, and the bridge is in", () => {
   assert.deepEqual(full, source);
   assert.ok(inside(fullZip, "shared/edition.js").includes('const NAME = "full";'));
