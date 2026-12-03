@@ -97,9 +97,9 @@ father — that's why they start at 1330.
 
 1. the real-footage shot already in the store (two lines, karaoke)
 2. the second real-footage shot already in the store
-3. store-live-1280x800.jpg      — Live Translate running, its settings open
-4. store-subtitles-1280x800.jpg — engine, model, cached-free story
-5. store-style-1280x800.jpg     — preview, looks, size
+3. store-live-1280x800.png      — Live Translate running, its settings open
+4. store-subtitles-1280x800.png — engine, model, cached-free story
+5. store-style-1280x800.png     — preview, looks, size
    (spares: store-trust-1280x800.jpg, store-hero-1280x800.jpg; store-learn is
    for the full edition only and must not go to the store)
 

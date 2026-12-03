@@ -29,10 +29,12 @@
   li { list-style: none; font-size: 21px; color: #5B5348; margin: 15px 0; padding-left: 26px; position: relative; }
   li::before { content: ""; position: absolute; left: 0; top: 9px; width: 10px; height: 10px; border-radius: 50%;
     background: #F45D48; box-shadow: 0 0 10px rgba(244, 93, 72, .55); }
-  .right { flex: none; width: 486px; display: flex; justify-content: center; }
-  .frame { width: 400px; height: 664px; overflow: hidden; border-radius: 16px; border: 1px solid #EDE5DA;
+  /* The popup is shown pixel for pixel (460 wide, captured at 1×): a shrunken copy made every letter soft
+     (operator, 2026-12-04: "why are the shots blurry"). The store takes 1280×800 at most, so 1:1 is the sharpest there is. */
+  .right { flex: none; width: 580px; display: flex; justify-content: center; }
+  .frame { width: 462px; height: 664px; overflow: hidden; border-radius: 16px; border: 1px solid #EDE5DA;
     box-shadow: 0 24px 70px -18px rgba(93, 64, 35, .45); background: #FAF6F0; }
-  .frame img { width: 400px; height: auto; display: block; } /* whole 460px popup scaled to width */
+  .frame img { width: 460px; height: auto; display: block; image-rendering: auto; } /* 460 px capture, 460 px shown: no resampling */
   /* trust variant: no popup frame — one centered statement */
   body.trust { justify-content: center; text-align: center; }
   body.trust .left { flex: none; padding: 0; max-width: 860px; }
@@ -79,7 +81,7 @@
     if (tab === "trust") { document.body.classList.add("trust"); document.getElementById("rightCol").remove(); }
     else {
       document.getElementById("shot").src = "shots/raw-" + tab + ".png";
-      // ?h=<px>: a shorter frame, to end the capture on a clean edge (and above the popup's list of site names: no third-party brands in store images).
+      // ?h=<px>: the frame's height in the popup's own pixels, to end the capture on a clean edge (and above the popup's list of site names: no third-party brands in store images).
       const h = +new URLSearchParams(location.search).get("h"); if (h) document.querySelector(".frame").style.height = h + "px";
     }
   </script>
