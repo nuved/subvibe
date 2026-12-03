@@ -62,12 +62,10 @@ async function liveStart(msg) {
   lvState(true, null, "Capture page ready…"); // proves LIVE_START arrived
   const geminiKey = msg.key || (await chrome.storage.local.get("geminiKey")).geminiKey;
   if (!geminiKey) { lvStarting = false; lvState(false, "No Gemini API key saved — add it in the popup's API keys."); return; }
-  // The API id carries a -preview suffix (ai.google.dev/gemini-api/docs/models/
-  // gemini-3.5-live-translate-preview) — the suffixless form we shipped first is
-  // REJECTED at setup (the server closes the socket, which looked like an
-  // endless "reconnecting…"). Heal any stale stored value here.
-  const model = (!msg.model || msg.model === "gemini-3.5-live-translate") ? "gemini-3.5-live-translate-preview" : msg.model;
-  lvIsTranslate = /live-translate/.test(model);
+  // Gemini 4 Live Translate by default; ids SubVibe stored before (3.5 preview, and the
+  // suffixless 3.5 id Google rejects at setup) move up to it. shared/livemodel.js.
+  const model = SV_LIVEMODEL.resolve(msg.model);
+  lvIsTranslate = SV_LIVEMODEL.isTranslate(model);
   lvChunksN = 0; lvIntsN = 0;
   lvCfg = { deviceId: msg.deviceId, target: msg.target || "English", targetCode: msg.targetCode || "en", model, key: geminiKey, sysAsContent: false,
     // Passthrough only applies to tab capture (Chrome mutes a captured tab
@@ -270,6 +268,16 @@ function connectLive() {
     // shape; after that, STOP EARLY and hand over the server's own words —
     // endless reconnects with a doomed setup only hide the cause.
     if (!lvStats) {
+      // A key or region that Gemini 4 Live Translate isn't open to yet gets the 3.5 preview,
+      // once, before anything is called a failure. A bad key fails there too and is named below.
+      // A close with no word from Google (1006: network, shields) first retries the same model.
+      const older = SV_LIVEMODEL.fallbackOf(lvCfg.model);
+      if (older && ((e && e.code && e.code !== 1006) || lvRetries >= 1)) {
+        lvCfg.model = older;
+        lvState(true, null, "Gemini 4 Live Translate didn't open (" + why + "): trying 3.5…");
+        setTimeout(() => { if (lvRunning) connectLive(); }, 300);
+        return;
+      }
       if (!lvCfg.sysAsContent) lvCfg.sysAsContent = true;
       else if (lvRetries >= 2) { lvState(false, "Google closed the session during setup (" + why + "). Likely the model id or the API key. Stopped."); liveStop(); return; }
     }

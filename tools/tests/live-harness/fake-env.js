@@ -38,6 +38,12 @@
       const msg = JSON.parse(data);
       this.frames.push(msg);
       if (msg.setup) {
+        // window.__fake.refuse = a model id this "server" closes on at setup, the way Google
+        // does for an id the key can't use (close code + reason, no setupComplete).
+        if (window.__fake.refuse && msg.setup.model === "models/" + window.__fake.refuse) {
+          setTimeout(() => { this.closed = true; this.readyState = FakeWS.CLOSED; this.onclose && this.onclose({ code: 1008, reason: msg.setup.model + " is not found for API version v1beta" }); }, 10);
+          return;
+        }
         setTimeout(() => this._recv({ setupComplete: {} }), 10);
       } else if (msg.realtimeInput && !this._replied) {
         this._replied = true; // one scripted turn per session
@@ -77,5 +83,7 @@
     dispatch: (msg) => listeners.forEach((fn) => fn(msg)),
     ws: () => FakeWS.instances[FakeWS.instances.length - 1],
     wsCount: () => FakeWS.instances.length,
+    all: () => FakeWS.instances.slice(),
+    refuse: "", // a model id the fake server closes on at setup
   };
 })();

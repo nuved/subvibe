@@ -13,7 +13,7 @@ window.__run = async function () {
   const ws = F.ws();
   const setup = ws && ws.frames.find((f) => f.setup);
   check("websocket opened with key in url", ws && /key=FAKE-KEY/.test(ws.url), ws && ws.url.slice(-40));
-  check("setup names the model", setup && setup.setup.model === "models/gemini-3.5-live-translate-preview", setup && setup.setup.model);
+  check("a stored 3.5 id is moved up: setup names Gemini 4 Live Translate", setup && setup.setup.model === "models/gemini-4-live-translate", setup && setup.setup.model);
   // Wire split per js-genai converters: transcriptions TOP-LEVEL in setup,
   // translationConfig INSIDE generationConfig (server 1007s on any other mix).
   const gc = setup && setup.setup.generationConfig;
@@ -47,6 +47,20 @@ window.__run = async function () {
   F.dispatch({ type: "LIVE_SYNC", sync: "off" });
   await sleep(1800);
   check("Sync off: the original goes back on time", lvDelay && lvDelay.delayTime.value < 0.05, lvDelay && lvDelay.delayTime.value);
+  F.dispatch({ type: "LIVE_STOP" });
+  await sleep(100);
+
+  // Gemini 4 refused at setup (a key or region it isn't open to): one retry on the 3.5 preview, same setup.
+  const before = F.wsCount();
+  F.refuse = "gemini-4-live-translate";
+  F.dispatch({ type: "LIVE_START", deviceId: "", target: "Persian", targetCode: "fa", model: "" });
+  await sleep(1200);
+  F.refuse = "";
+  const tried = F.all().slice(before).map((w) => { const f = w.frames.find((x) => x.setup); return f && f.setup.model; });
+  check("refused Gemini 4 falls back to the 3.5 preview, once", tried.length === 2 && tried[0] === "models/gemini-4-live-translate" && tried[1] === "models/gemini-3.5-live-translate-preview", tried);
+  const fbSetup = F.ws() && F.ws().frames.find((f) => f.setup);
+  check("the fallback sends the same translate setup", fbSetup && fbSetup.setup.generationConfig.translationConfig.targetLanguageCode === "fa" && "outputAudioTranscription" in fbSetup.setup);
+  check("the session runs on the fallback", F.sent.filter((m) => m.type === "LIVE_STATE").pop().running === true && typeof lvCfg !== "undefined" && lvCfg.model === "gemini-3.5-live-translate-preview", typeof lvCfg !== "undefined" && lvCfg.model);
   F.dispatch({ type: "LIVE_STOP" });
   await sleep(100);
 
