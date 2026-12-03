@@ -408,6 +408,7 @@
       50% { box-shadow: 0 6px 26px rgba(244,93,72,.5); }
     }
     .livenum { font-size: 10px; opacity: .7; margin-top: 2px; }
+    .livelang { margin: 0 0 8px; }
     .selwarn a { color: var(--coral-600, inherit); font-weight: 600; }
     .liveperm { margin: 0; color: var(--muted); font-size: 11px; line-height: 1.5; }
     .livesettings { margin-top: 10px; }
@@ -595,6 +596,15 @@
         <button class="btn-primary" id="finishSetup" style="width:100%; margin-top:8px;">Finish setup (2 min)</button>
         <a href="welcome.html" class="openWelcome setuplink">Or let the setup guide walk you through it →</a>
       </div>
+      <!-- One language, in sight: the voice and the subtitles both use it (it was two settings, one inside a closed fold). -->
+      <div class="row liverow livelang">
+        <span class="rowlbl" title="Your language. The Live voice speaks it and the subtitles are written in it, on every video.">Translate into</span>
+        <div class="ac" style="flex:1;">
+          <span class="acflag" id="liveLangFlag" hidden></span>
+          <input type="text" id="liveLangSearch" placeholder="Search a language…" autocomplete="off" spellcheck="false" />
+          <div class="menu" id="liveLangMenu"></div>
+        </div>
+      </div>
       <button class="livebtn" id="liveBtn">▶ Start Live Translate</button>
       <p class="liveperm" id="livePerm">🔒 Capturing this tab's audio safely — no microphone access required.</p>
       <!-- What Live is doing right now, in words, where it can be seen (it used to sit inside the closed fold below). -->
@@ -605,15 +615,7 @@
         <p id="liveNoteText"></p>
       </details>
       <details class="customize" id="liveSettingsFold">
-        <summary>Live settings <span class="hint">voice language · input device</span></summary>
-        <div class="row liverow">
-          <span class="rowlbl" title="The language the voice speaks. It follows your subtitle language until you pick another here.">Voice language</span>
-          <div class="ac" style="flex:1;">
-            <span class="acflag" id="liveLangFlag" hidden></span>
-            <input type="text" id="liveLangSearch" placeholder="Search a language…" autocomplete="off" spellcheck="false" />
-            <div class="menu" id="liveLangMenu"></div>
-          </div>
-        </div>
+        <summary>Live settings <span class="hint">input device · timing</span></summary>
         <div class="row liverow">
           <span class="rowlbl">Input device</span>
           <select id="liveDevice" style="flex:1;" title="Pick your loopback device (e.g. BlackHole) to hear the tab's audio — shared with the audio-transcription fallback"></select>
@@ -689,7 +691,7 @@
 
   <!-- Languages -->
   <section>
-    <div class="lbl">Translate to <span class="hint">first = primary</span></div>
+    <div class="lbl">Translate to <span class="hint">first = your language, also the Live voice</span></div>
     <div class="chips" id="chips"></div>
     <div class="ac">
       <input type="text" id="langSearch" placeholder="Add a language…" autocomplete="off" />

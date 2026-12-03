@@ -12,7 +12,7 @@ const LIVE_ALIAS = window.SV_LIVE_ALIAS || {};
 // Coerce a code to one Gemini's live model accepts, or null if it can't voice it.
 const normLiveCode = (code) => (LIVE_CODES.has(code) ? code : (LIVE_CODES.has(LIVE_ALIAS[code]) ? LIVE_ALIAS[code] : null));
 
-const DEFAULTS = { liveTargetPicked: false, liveBrief: true, enabled: true, translateOn: true, targets: ["en"], showOriginal: true, bigLine: "orig", hideNative: true, karaokeHl: true, karaokeStyle: "classic", storyBoard: true, tipsAhead: "", learnLang: "", apiKey: "", translationProvider: "openai", claudeModel: "claude-sonnet-5-5", anthropicKey: "", cliBridgeOk: false, cliBridgeInfo: "", keepNames: true, keepTerms: "", position: "auto", size: "md", stylePreset: "classic", styleCustom: {}, syncOffset: 0, dubEnabled: false, ttsProvider: "openai", geminiKey: "", tmdbKey: "", shotDelay: 0, dubVoice: "marin", dubGeminiVoice: "Kore", dubMultiVoice: false, dubDuckLevel: 0.12, dubPace: 1, liveModel: "gemini-4-live-translate", liveSync: "auto", audioDeviceId: "", liveTarget: "", debugHud: false, uiTheme: "light" };
+const DEFAULTS = { liveBrief: true, enabled: true, translateOn: true, targets: ["en"], showOriginal: true, bigLine: "orig", hideNative: true, karaokeHl: true, karaokeStyle: "classic", storyBoard: true, tipsAhead: "", learnLang: "", apiKey: "", translationProvider: "openai", claudeModel: "claude-sonnet-5-5", anthropicKey: "", cliBridgeOk: false, cliBridgeInfo: "", keepNames: true, keepTerms: "", position: "auto", size: "md", stylePreset: "classic", styleCustom: {}, syncOffset: 0, dubEnabled: false, ttsProvider: "openai", geminiKey: "", tmdbKey: "", shotDelay: 0, dubVoice: "marin", dubGeminiVoice: "Kore", dubMultiVoice: false, dubDuckLevel: 0.12, dubPace: 1, liveModel: "gemini-4-live-translate", liveSync: "auto", audioDeviceId: "", liveTarget: "", debugHud: false, uiTheme: "light" };
 const el = (id) => document.getElementById(id);
 // The store package offers none of the extras (shared/edition.js): html.ed-store hides every
 // [data-extra] element, and the few places below that would switch one on ask ED first.
@@ -65,8 +65,15 @@ function persist(obj) { chrome.storage.local.set(obj); showSaved(); }
 
 // Save per-clip setting(s) when a video is open, else to the global defaults.
 // Keeps local `state` in step so "Save as default" reads accurate values.
-function saveSetting(obj) {
-  Object.assign(state, obj);
+// The language is the person's, not the video's. Saved per video it went back to the first
+// choice on the next video, which read as "my change did not stick" (operator, 2026-12-04).
+const EVERYWHERE = ["targets", "liveTarget", "liveTargetPicked"];
+function saveSetting(all) {
+  Object.assign(state, all);
+  const obj = {}, everywhere = {};
+  for (const k of Object.keys(all)) (EVERYWHERE.includes(k) ? everywhere : obj)[k] = all[k];
+  if (Object.keys(everywhere).length) chrome.storage.local.set(everywhere);
+  if (!Object.keys(obj).length) { showSaved(); return; }
   if (clipBase) {
     clipOverrides[clipBase] = { ...(clipOverrides[clipBase] || {}), ...obj };
     chrome.storage.local.set({ clipOverrides });
@@ -480,11 +487,17 @@ function updateProviderAvailability() {
   if (el("modeTransSub") && state) renderMode(); // the mode line says whether a key is there
 }
 // What a running Live session is doing, in words; the counters go on the small line under it.
+// What the video is spoken in, by the browser's own detector on the words Google heard.
+var liveHeardLang = "", liveStoppedFor = "";
+const langBase = (c) => { const b = String(c || "").toLowerCase().split("-")[0]; return ({ iw: "he", tl: "fil", nb: "no", jw: "jv" })[b] || b; };
 function liveSentence(s) {
   const lang = langMeta(liveTargetCode())[1] || "your language";
+  const loud = typeof s.loudSecs === "number" ? s.loudSecs : s.voiceSecs; // voice that can be heard: Google also sends silence
   if (s.upSecs < 1 && s.secs >= 4) return "No sound is reaching SubVibe from this tab. Is the video playing?";
-  if (s.voiceSecs > 0) return "Speaking " + lang + "." + (s.lagMs ? " The voice runs " + (s.lagMs / 1000).toFixed(1) + " s behind." : "");
-  if (s.heard > 0 && s.secs >= 10) return "Google hears the video but has said nothing in " + lang + ". If the video is already in " + lang + " there is nothing to translate: change Voice language in Live settings.";
+  if (liveHeardLang && liveHeardLang === langBase(liveTargetCode()) && loud < 2)
+    return "This video is already in " + lang + ", so there is nothing to translate. Pick the language you want to hear, above.";
+  if (loud > 0) return "Speaking " + lang + "." + (s.lagMs ? " The voice runs " + (s.lagMs / 1000).toFixed(1) + " s behind." : "");
+  if (s.heard > 0 && s.secs >= 10) return "Google hears the video but has said nothing in " + lang + ". If the video is already in " + lang + ", pick another language above.";
   return "Listening. The " + lang + " voice starts a few seconds in.";
 }
 el("translationProvider").addEventListener("change", () => {
@@ -1003,16 +1016,34 @@ el("liveDevice").addEventListener("change", () => { state.audioDeviceId = el("li
 //    separate from `targets` so you can clear "Translate to" — styling the
 //    original captions for free — while Live still speaks your chosen language.
 function liveTargetCode() { return state.liveTarget || (state.targets && state.targets[0]) || "en"; }
-// The voice speaks the subtitle language until a voice language is picked by hand. The first
-// popup used to freeze it at whatever the subtitle language was that minute: a guide left on
-// English and changed to Persian later gave a Live that "translated" English into English,
-// which Google answers with silence (echoTargetLanguage is off).
+// One language. The Live voice speaks the first subtitle language and picking a language
+// next to the Live button changes the subtitles too. It was two settings, the voice one
+// inside a closed fold and frozen at the first choice: a setup left on English gave a Live
+// that "translated" English into English, which Google answers with silence.
+const subLangs = new Set(LANGS.map((l) => l[0]));
+// The subtitle code for a voice code (zh-Hant → zh, pt-BR → pt, fil → tl), or null.
+function subCodeOf(live) {
+  if (!live) return null;
+  if (subLangs.has(live)) return live;
+  const alias = Object.keys(LIVE_ALIAS).find((a) => LIVE_ALIAS[a] === live && subLangs.has(a));
+  const base = live.split("-")[0];
+  return alias || (subLangs.has(base) ? base : null);
+}
+// Live reads its language when it starts: a change while it runs stops it and says so.
+function liveLangChanged() {
+  if (!liveRunning) return;
+  chrome.runtime.sendMessage({ type: "LIVE_END" }); liveIsMine = false;
+  liveStoppedFor = "Now " + langMeta(liveTargetCode())[1] + ". Press Start again.";
+  liveUI(false, liveStoppedFor);
+}
 function followSubtitleLang() {
-  if (state.liveTargetPicked) return;
-  const ok = normLiveCode((state.targets && state.targets[0]) || "");
-  if (!ok || ok === state.liveTarget) return;
+  const first = (state.targets && state.targets[0]) || "";
+  if (subCodeOf(state.liveTarget || "") === first) return; // same language already (keeps zh-Hant, pt-PT)
+  const ok = normLiveCode(first);
+  if (!ok || ok === state.liveTarget) return; // a language Live can't speak leaves the voice where it was
   state.liveTarget = ok; saveSetting({ liveTarget: ok });
   el("liveLangSearch").value = langMeta(ok)[1]; showLiveFlag();
+  liveLangChanged();
 }
 function renderLiveMenu(showAll) {
   const menu = el("liveLangMenu");
@@ -1041,8 +1072,12 @@ function showLiveFlag(searching) {
   el("liveLangSearch").classList.toggle("hasflag", !!flag);
 }
 function setLiveTarget(code) {
-  state.liveTarget = code; state.liveTargetPicked = true;
-  saveSetting({ liveTarget: code, liveTargetPicked: true });
+  const changed = code !== state.liveTarget;
+  const first = subCodeOf(code); // becomes the first subtitle language too, in place of the old first
+  const targets = first ? [first, ...(state.targets || []).slice(1).filter((c) => c !== first)] : state.targets;
+  saveSetting({ liveTarget: code, targets });
+  renderChips(); renderMode();
+  if (changed) liveLangChanged();
   el("liveLangSearch").value = langMeta(code)[1];
   showLiveFlag();
   el("liveLangMenu").classList.remove("show");
@@ -1126,9 +1161,13 @@ chrome.runtime.onMessage.addListener((msg) => {
     liveStateAt = Date.now();
     // The stats line is the whole diagnosis: "sent" proves capture works,
     // "heard/spoke" prove Gemini responds, "voice" proves playback scheduled.
+    if (msg.running && msg.stats && msg.stats.heardTail && msg.stats.heardTail.length > 40 && chrome.i18n && chrome.i18n.detectLanguage) {
+      try { chrome.i18n.detectLanguage(msg.stats.heardTail, (r) => { void chrome.runtime.lastError; const top = r && r.isReliable && r.languages && r.languages[0]; liveHeardLang = top && top.percentage >= 70 ? langBase(top.language) : ""; }); } catch {}
+    }
+    if (msg.running) liveStoppedFor = ""; else liveHeardLang = "";
     let text;
     if (msg.error) text = msg.error;
-    else if (!msg.running) text = "Stopped.";
+    else if (!msg.running) text = liveStoppedFor || "Stopped.";
     else if (msg.stats) text = liveSentence(msg.stats);
     else if (msg.stage) text = msg.stage; // pre-session progress — a stall names its stage
     else text = "Live — connected, waiting for audio…";
@@ -2197,6 +2236,17 @@ async function load() {
   const g = await chrome.storage.local.get([...Object.keys(DEFAULTS), "linePositions", "clipOverrides", "communityTips"]); // communityTips has no default: unanswered is its own state
   clipOverrides = g.clipOverrides || {};
   clipBase = await resolveClipBase();                       // which video (if any) is open
+  // Languages saved per video by earlier versions: the one on the open video becomes the
+  // language everywhere (it was picked by hand, on the video in front of the person), the
+  // rest are dropped.
+  {
+    const mine = clipBase && clipOverrides[clipBase];
+    if (mine && Array.isArray(mine.targets) && mine.targets.length) { g.targets = mine.targets; chrome.storage.local.set({ targets: mine.targets }); }
+    let cleaned = false;
+    for (const b of Object.keys(clipOverrides)) for (const k of EVERYWHERE) if (clipOverrides[b] && k in clipOverrides[b]) { delete clipOverrides[b][k]; cleaned = true; }
+    for (const b of Object.keys(clipOverrides)) if (clipOverrides[b] && !Object.keys(clipOverrides[b]).length) delete clipOverrides[b];
+    if (cleaned) chrome.storage.local.set({ clipOverrides });
+  }
   const ov = (clipBase && clipOverrides[clipBase]) || {};   // this clip's saved tweaks
   state = { ...DEFAULTS, linePositions: {}, ...g, ...ov };  // effective = defaults ← global ← clip
   delete state.clipOverrides;

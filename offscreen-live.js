@@ -41,7 +41,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   else if (msg.type === "LIVE_STOP") liveStop("stopped");
 });
 
-const lvState = (running, error, stage) => chrome.runtime.sendMessage({ type: "LIVE_STATE", running, error: error || null, stage: stage || null, stats: lvStats && running ? { secs: Math.round((Date.now() - lvStats.t0) / 1000), upSecs: Math.round(lvStats.upSamples / 16000), heard: lvStats.textIn, spoke: lvStats.textOut, voiceSecs: Math.round(lvStats.voiceMs / 1000), chunks: lvChunksN, ints: lvIntsN, ctx: lvCtxOut ? lvCtxOut.state : "—", tgt: lvCfg ? lvCfg.targetCode : "?", idleSecs: lvLastActivityAt ? Math.round((Date.now() - lvLastActivityAt) / 1000) : 0, lagMs: lvLagMs, syncMs: lvDelay ? Math.round(lvSyncSecs() * 1000) : null } : null });
+const lvState = (running, error, stage) => chrome.runtime.sendMessage({ type: "LIVE_STATE", running, error: error || null, stage: stage || null, stats: lvStats && running ? { secs: Math.round((Date.now() - lvStats.t0) / 1000), upSecs: Math.round(lvStats.upSamples / 16000), heard: lvStats.textIn, spoke: lvStats.textOut, voiceSecs: Math.round(lvStats.voiceMs / 1000), loudSecs: Math.round(lvStats.loudMs / 1000), heardTail: lvStats.heardTail, chunks: lvChunksN, ints: lvIntsN, ctx: lvCtxOut ? lvCtxOut.state : "—", tgt: lvCfg ? lvCfg.targetCode : "?", idleSecs: lvLastActivityAt ? Math.round((Date.now() - lvLastActivityAt) / 1000) : 0, lagMs: lvLagMs, syncMs: lvDelay ? Math.round(lvSyncSecs() * 1000) : null } : null });
 
 // 2s heartbeat: report flow counters to the popup AND self-terminate after
 // LV_IDLE_MS with no heard/spoken audio. Runs entirely in the offscreen page
@@ -184,7 +184,7 @@ function connectLive() {
       setupSeen = true;
       clearTimeout(watchdog);
       lvRetries = 0;
-      if (!lvStats) { lvStats = { t0: Date.now(), upSamples: 0, textIn: 0, textOut: 0, voiceMs: 0 }; lvLastActivityAt = Date.now(); }
+      if (!lvStats) { lvStats = { t0: Date.now(), upSamples: 0, textIn: 0, textOut: 0, voiceMs: 0, loudMs: 0, heardTail: "" }; lvLastActivityAt = Date.now(); }
       startLivePipe();
       lvState(true);
       if (!lvStatsT) lvStatsT = setInterval(lvHeartbeat, 2000); // popup heartbeat + idle auto-stop
@@ -242,7 +242,7 @@ function connectLive() {
       lvDbgN++;
       console.debug("[SubVibe live raw]", JSON.stringify({ in: sc.inputTranscription && sc.inputTranscription.text, out: sc.outputTranscription && sc.outputTranscription.text, turnComplete: !!sc.turnComplete }));
     }
-    if (sc.inputTranscription && sc.inputTranscription.text) { lvTurn.orig = mergeStreamText("orig", lvTurn.orig, sc.inputTranscription.text); if (lvStats) lvStats.textIn++; lvLastActivityAt = Date.now(); }
+    if (sc.inputTranscription && sc.inputTranscription.text) { lvTurn.orig = mergeStreamText("orig", lvTurn.orig, sc.inputTranscription.text); if (lvStats) { lvStats.textIn++; lvStats.heardTail = (lvStats.heardTail + " " + sc.inputTranscription.text).slice(-320); } lvLastActivityAt = Date.now(); }
     if (sc.outputTranscription && sc.outputTranscription.text) { lvTurn.out = mergeStreamText("out", lvTurn.out, sc.outputTranscription.text); if (lvStats) lvStats.textOut++; lvLastActivityAt = Date.now(); }
     if (sc.turnComplete) flushLiveText();
     else if (lvTurn.orig || lvTurn.out) {
@@ -406,7 +406,13 @@ function scheduleLiveAudio(b64, mime) {
   }
   lvCursor = at + buf.duration;
   lvChunksN++;
-  if (lvStats) lvStats.voiceMs += buf.duration * 1000;
+  if (lvStats) {
+    lvStats.voiceMs += buf.duration * 1000;
+    // Google keeps sending chunks while it has nothing to say (a video already in the voice
+    // language): they are silence, and counting them made the popup say "Speaking".
+    let e = 0; for (let i = 0; i < f.length; i += 8) e += f[i] * f[i];
+    if (Math.sqrt(e / Math.max(1, f.length / 8)) > 0.01) lvStats.loudMs += buf.duration * 1000;
+  }
   lvScheduled.push(src);
   src.onended = () => { const i = lvScheduled.indexOf(src); if (i >= 0) lvScheduled.splice(i, 1); };
 }

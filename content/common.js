@@ -141,7 +141,8 @@
     const s = await chrome.storage.local.get(["enabled", "translateOn", "targets", "showOriginal", "bigLine", "hideNative", "position", "linePositions", "size", "stylePreset", "styleCustom", "syncOffset", "karaokeHl", "karaokeStyle", "storyBoard", "tipsAhead", "tmdbKey", "audioFallback", "audioDeviceId", "translationProvider", "debugHud", "clipOverrides", "geminiKey"]);
     const { clipOverrides, geminiKey, ...flat } = s;
     liveKeySaved = !!geminiKey; // only whether there is one: tellNoCaptions may point at Live Translate
-    const ov = (clipOverrides && clipOverrides[clipBaseId()]) || {};
+    // The language belongs to the person, not to one video: an old per-video copy of it is ignored.
+    const { targets: _t, liveTarget: _l, liveTargetPicked: _p, ...ov } = (clipOverrides && clipOverrides[clipBaseId()]) || {};
     const merged = { ...DEFAULTS, ...flat, ...ov };
     if (!svHas("board")) merged.storyBoard = false; // the store package has no story board (shared/edition.js)
     // "Original" mode (translateOn === false): the video shows only the spoken line
