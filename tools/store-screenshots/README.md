@@ -67,6 +67,9 @@ Sources: `promo-small.html` (designed at 2×, 880×560 — Chrome's minimum wind
 width is 500 so a 440 viewport can't be captured directly) and
 `promo-marquee.html` (1400×560 natively). Capture at the design size, then
 `sips -z <h> <w> … --out promo-*.jpg`.
+`node tools/store-screenshots/shoot-promos.mjs <node_modules with playwright>`
+does both. The wording follows the listing: live voice first, no "AI", no
+language count.
 
 ## Real-footage shots
 
