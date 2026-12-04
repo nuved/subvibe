@@ -4008,7 +4008,7 @@
   // LIVE-FIT-END
   const liveFit = { __orig: { src: "", from: 0, n: 0 }, __live: { src: "", from: 0, n: 0 } };
   let liveFitT = 0;
-  function liveFitLine(row, key, text) {
+  function liveFitLine(row, key, text, hl) {
     const fits = () => row.scrollWidth <= row.clientWidth + 1;
     const most = (words, from) => {
       let k = words.length - from;
@@ -4016,7 +4016,48 @@
       while (k > 1 && !fits()) { k--; setLineText(row, words.slice(from, from + k).join(" ")); }
       return k;
     };
-    return liveFitStep(liveFit[key], text, most).waiting;
+    const prev = liveFit[key].src, r = liveFitStep(liveFit[key], text, most);
+    if (hl) {
+      // The same row again, word by word, so each word can light up (setLineText draws the spans).
+      const shown = text.split(" ").slice(r.from, r.to);
+      setLineText(row, shown.join(" "), shown.map((t) => ({ t })));
+      const sg = liveSung[key];
+      liveSungStep(sg, prev, text);
+      liveSungPaint(row, key);
+      if (!sg.t && sg.to < sg.total) sg.t = setTimeout(() => liveSungTick(key), liveSungPace(sg.total - sg.to));
+    }
+    return r.waiting;
+  }
+  // Word highlight on the voice's line. Live sends words, not their times, so the words light up one
+  // after the other at speaking pace from the moment they arrive, faster when the voice is ahead: an
+  // estimate, like the spread a subtitle file without word times gets (estimateUnits). The operator
+  // (2026-12-04) saw Live's text without the highlight every other subtitle has.
+  // LIVE-SUNG-BEGIN
+  function liveSungStep(sg, prev, text) { // sg.to = how many words of the page are lit; sg.total = how many it has
+    const a = prev ? prev.split(" ") : [], b = text.split(" ");
+    let same = 0;
+    while (same < a.length && same < b.length && a[same] === b[same]) same++;
+    if (same === a.length - 1 && same < b.length && b[same].startsWith(a[same])) same++; // the last word only grew ("hel" → "hello")
+    if (same < a.length) sg.to = Math.min(sg.to, same); // a new page, or the interpreter rewrote it from this word on
+    sg.total = b.length;
+    sg.to = Math.min(sg.to, sg.total);
+    return sg;
+  }
+  function liveSungPace(left) { return left > 8 ? 110 : left > 4 ? 190 : 300; } // ms until the next word lights up
+  // LIVE-SUNG-END
+  const liveSung = { __orig: { to: 0, total: 0, t: 0 }, __live: { to: 0, total: 0, t: 0 } };
+  function liveSungPaint(row, key) {
+    const w = row && row.__svW;
+    if (!w) return;
+    const from = liveFit[key].from, to = liveSung[key].to;
+    w.spans.forEach((s, i) => s.classList.toggle("sung", from + i < to));
+  }
+  function liveSungTick(key) {
+    const sg = liveSung[key];
+    sg.t = 0;
+    if (!liveMode) return;
+    if (sg.to < sg.total) { sg.to++; liveSungPaint(document.querySelector('#copilot-subs .copilot-subs__line[data-cs-key="' + key + '"]'), key); }
+    if (sg.to < sg.total) sg.t = setTimeout(() => liveSungTick(key), liveSungPace(sg.total - sg.to));
   }
   async function liveShow(orig, out) {
     const settings = await getSettings();
@@ -4033,7 +4074,7 @@
       if (settings.origWanted && orig) { ro.style.display = "block"; ro.dir = isRTL(orig) ? "rtl" : "ltr"; waiting = liveFitLine(ro, "__orig", orig) || waiting; }
       else ro.style.display = "none";
     }
-    if (rt && out) { const shown = fixQ(out, settings.myLang || ""); rt.style.display = "block"; rt.dir = isRTL(shown) ? "rtl" : "ltr"; waiting = liveFitLine(rt, "__live", shown) || waiting; }
+    if (rt && out) { const shown = fixQ(out, settings.myLang || ""); rt.style.display = "block"; rt.dir = isRTL(shown) ? "rtl" : "ltr"; waiting = liveFitLine(rt, "__live", shown, settings.karaokeHl !== false) || waiting; }
     // The big line is anchored at its start; the small one too when it reads the same way (overlay.css, .sv-anchored).
     if (ro && rt) {
       const oOn = ro.style.display !== "none", tOn = rt.style.display !== "none";
