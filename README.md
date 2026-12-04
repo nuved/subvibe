@@ -96,7 +96,8 @@ sync nudge are remembered per video.
 
 ## Also in the box
 
-- Film mode reads the translated subtitles aloud, for the videos you'd rather listen to.
+- Film mode is a dubbing voice for films that have subtitles: each translated line is spoken at
+  its own moment, with the original kept quiet underneath. For when you can't read along.
 - The Library keeps every translated video on your device. A replay makes no provider calls
   (DevTools ▸ Network shows it).
 - A cost meter shows what today's watching cost. You pay your provider directly, usually cents
