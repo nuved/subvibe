@@ -54,7 +54,7 @@ test("store: the edition file says store, the bridge's installer is not in the z
   assert.ok(inside(storeZip, "shared/edition.js").includes('const NAME = "store";'));
   const files = names(storeZip);
   assert.ok(!files.some((f) => f.startsWith("bridge/")), "no bridge/ in the store zip");
-  assert.ok(!files.some((f) => /^(tools|docs|build|service)\//.test(f) || /\.md$/.test(f) || /(^|\/)\./.test(f)), "no dev files");
+  assert.ok(!files.some((f) => /^(tools|docs|build|service|subvibe-[^/]*)\//.test(f) || /\.md$/.test(f) || /(^|\/)\./.test(f)), "no dev files");
   for (const f of ["background.js", "popup.js", "popup.html", "content/common.js", "offscreen-live.js", "shared/livemodel.js"])
     assert.equal(inside(storeZip, f), fs.readFileSync(path.join(ROOT, f), "utf8"), f + " is byte-for-byte the source");
   assert.equal(store.version, source.version);
