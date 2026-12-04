@@ -1,0 +1,138 @@
+# Next session: Live's own voice, in sync on a recorded video
+
+Written 2026-12-04 from the operator's words that day. Nothing here is built.
+Start with task 1.
+
+## What went wrong
+
+The store review of 2026-10-01 said:
+
+> the translated speech noticeably lags behind the video, and there is no Live
+> Translate sync adjustment. A cue-based or look-ahead buffered mode for films
+> would make a huge difference.
+
+We answered with two things (plan `2026-10-03-reported-issues.md`, phases 3 and 4).
+"Original sound" delays the original audio so it matches the voice, which leaves
+both about 3 s behind the picture. Film mode is a different voice (TTS reading the
+subtitles), without the speaker's tone.
+
+The operator's reading, which is the brief now: the lag itself is natural (a human
+interpreter has it too, and it depends on the connection). What the reviewer wanted
+is to move the voice the way a subtitle track can be nudged, and it has to be the
+same Live voice. Film mode is not that answer. He said not to change Film mode now.
+
+## Task 1: keep Live's voice, replay it on the picture
+
+Operator's decision (2026-12-04): "if it can be done, I'm OK", and in his own
+summary: a clip plays through once, the second time it is in sync and needs no
+internet and no model.
+
+What has to be true when it is done:
+
+1. While Live runs on a recorded video, the voice is kept on the device, tied to
+   the video's own time.
+2. Any part that was already heard plays back on the picture, without a provider
+   call. That covers a second viewing and also a rewind during the first one.
+3. A − / + control moves the stored voice earlier or later, like the subtitle
+   sync nudge, and the choice is remembered per video.
+4. Parts never heard still go through Live as today (with its lag), and get stored.
+5. Live streams (no fixed timeline) keep today's behaviour.
+
+Facts read in the code on 2026-12-04 (`dev` 44ce5b7):
+
+- The voice arrives in `scheduleLiveAudio` (`offscreen-live.js:378`) as raw PCM16
+  pieces at 24 kHz that our own code schedules. So it can be kept before it is
+  played.
+- `offscreen-live.js` knows nothing about the video's time: no `currentTime`, no
+  pause, no seek. The content script (`content/common.js`, `LIVE_STATE` at 4357)
+  has the video. The time link between the two has to be built.
+- The same file already pairs a speech onset in the tab's sound with the first
+  voiced piece that answers it, to measure the lag (`lvLag`, lines 30 to 34 and
+  404 to 414).
+- IndexedDB `copilot-subs` has an `audio` store with get, put, keys and
+  delete-by-prefix (`background.js:245` to `290`), used by Film mode.
+- `content/dub.js` already plays stored audio at set video times over the
+  quietened original and follows pause and seek.
+- Raw, the voice is 172.8 MB per hour (24 000 samples × 2 bytes × 3600 s). Opus at
+  24 kbit/s would be about 11 MB per hour (arithmetic, not measured).
+
+Design I'd start from (my proposal, none of it tried):
+
+- Store the voice per utterance, not as one long recording. Each utterance gets
+  the video time at which its source speech began, taken from the onset detector,
+  so placement does not hang on one average lag for the whole film.
+- The content script reports the video's time, rate and paused state with a
+  wall-clock stamp; the offscreen page stamps onsets and pieces with the same
+  clock.
+- Compress before storing (WebCodecs `AudioEncoder` or a `MediaRecorder` on the
+  output). Key by video, target language and model. Count it in the Library's
+  size and delete it with the video's other data.
+- Playback goes through the scheduler in `content/dub.js`, fed with the stored
+  utterances instead of TTS. Read that file before deciding.
+
+Not known until tried:
+
+- How precisely an utterance lands on the picture with the real model. The lab
+  has no Gemini key, so this is the operator's ear test with his key.
+- Whether onset and answer pair up cleanly in fast dialogue, where the model
+  merges or splits sentences.
+- A translated sentence longer than its slot overlaps the next one.
+- Pause, seek and speed changes while recording.
+
+Acceptance, by the operator's ear on a YouTube talk and on one film scene: on the
+second viewing the Live session is not running (no call to Google) and the voice
+starts within about 0.3 s of the speaker; the nudge moves it; rewinding 30 s
+during a first viewing replays the stored voice on the picture.
+
+## Task 2 (experiment, after task 1): a short wait instead of a full first viewing
+
+The operator's ideal: wait 30 to 60 seconds and be in sync on the first viewing,
+without playing the whole video once.
+
+Pausing cannot do it. The model hears only what the tab plays, so a paused video
+gives it nothing to get ahead on. The voice has to be produced once from sound the
+model has heard.
+
+The one route I see: a second, hidden playback of the same video runs some seconds
+ahead of the viewer, the model listens to that one, and the viewer's tab plays the
+stored voice (task 1's player). The wait is then only the head start. This is the
+reviewer's "look-ahead buffered" mode.
+
+To find out, on YouTube first:
+
+- Can the extension capture the sound of a tab the user did not invoke it on
+  (`tabCapture.getMediaStreamId` with a `targetTabId`)?
+- Does a background tab keep playing at normal speed?
+- Do Netflix and Prime Video allow the second playback at all? I expect not.
+- Does Google's Live model accept sound faster than real time? Read their docs.
+
+If the first two fail, say so and stop; task 1 stands on its own.
+
+Open for the operator: whether he wants a "prepare the voice first" button (the
+video runs once without him, as long as the video is) in case the short wait does
+not work.
+
+## Task 3: audio description for blind viewers
+
+What the operator wanted from the start (2026-12-04): for blind viewers, a voice
+that says what happens in the scenes without speech, so they can follow the story.
+
+First sketch, untried: a silent stretch is a gap between subtitle cues; frames
+come from the tab capture Live already uses; a vision model on the user's Google
+key writes one or two sentences in his language; TTS speaks them in the gap;
+cached per video. Known limits: Netflix and Prime Video give black frames, and a
+first viewing describes a few seconds late. A blind user also needs a keyboard
+start and a popup that works with a screen reader.
+
+Open for the operator: does the subtitle dub stay beside it? My view is yes, a
+blind viewer of a foreign film needs both.
+
+## Smaller things
+
+- After task 1 ships: reply to the reviewer in the store dashboard, and say what
+  Live's sync does in the store listing (`tools/store-listing.md`). The listing
+  still carries the old Film mode sentence; the README line was reworded on `dev`
+  44ce5b7 and is not on `main` yet.
+- From the notes of 2026-12-03, not rechecked today: OpenAI's voice model for Film
+  mode goes off on 2027-01-06, and the listening captions use a beta Realtime
+  interface that may already be gone.
