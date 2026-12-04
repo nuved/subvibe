@@ -24,7 +24,7 @@
     enabled: true,
     translateOn: true,   // false = "Original" mode: style the native captions, no translation
     targets: ["en"],     // one or more languages to show (multiple subtitles)
-    bigLine: "orig",     // with both lines on, which is the big one: "orig" (spoken) | "tr"
+    bigLine: svHas("learn") ? "orig" : "tr", // with both lines on, which is the big one: "orig" (spoken; the learner's default) | "tr" (the simple edition: people read their own language)
     showOriginal: true,  // also show the original spoken line (dual subtitles) — also
                          // means there's always a line to show even before a key is added
     hideNative: true,    // hide the site's own captions to avoid duplicates by default
@@ -138,9 +138,15 @@
   // layers this clip's own changes on top — so a tweak on one video (or live channel)
   // never bleeds onto another. sync defaults to 0 per clip.
   async function getSettings() {
-    const s = await chrome.storage.local.get(["enabled", "translateOn", "targets", "showOriginal", "bigLine", "hideNative", "position", "linePositions", "size", "stylePreset", "styleCustom", "syncOffset", "karaokeHl", "karaokeStyle", "storyBoard", "tipsAhead", "tmdbKey", "audioFallback", "audioDeviceId", "translationProvider", "debugHud", "clipOverrides"]);
-    const { clipOverrides, ...flat } = s;
-    const ov = (clipOverrides && clipOverrides[clipBaseId()]) || {};
+    const s = await chrome.storage.local.get(["enabled", "translateOn", "targets", "showOriginal", "bigLine", "hideNative", "position", "linePositions", "size", "stylePreset", "styleCustom", "syncOffset", "karaokeHl", "karaokeStyle", "storyBoard", "tipsAhead", "tmdbKey", "audioFallback", "audioDeviceId", "translationProvider", "debugHud", "clipOverrides", "geminiKey", "apiKey", "anthropicKey"]);
+    const { clipOverrides, geminiKey, apiKey, anthropicKey, ...flat } = s;
+    liveKeySaved = !!geminiKey; // only whether there is one: tellNoCaptions may point at Live Translate
+    // Same for the text engines, by the rule the worker uses (background.js providerOf/keyFor):
+    // Claude needs the Anthropic key, Claude Code is its own key, anything else needs OpenAI's.
+    const tp = flat.translationProvider;
+    textKeySaved = tp === "claude" ? !!anthropicKey : tp === "claude-cli" && svHas("bridge") ? true : !!apiKey;
+    // The language belongs to the person, not to one video: an old per-video copy of it is ignored.
+    const { targets: _t, liveTarget: _l, liveTargetPicked: _p, ...ov } = (clipOverrides && clipOverrides[clipBaseId()]) || {};
     const merged = { ...DEFAULTS, ...flat, ...ov };
     if (!svHas("board")) merged.storyBoard = false; // the store package has no story board (shared/edition.js)
     // "Original" mode (translateOn === false): the video shows only the spoken line
@@ -148,7 +154,19 @@
     // on, the lines are still translated and the translation sits under each sentence
     // there (trOffVideo) — a learner needs the meaning somewhere. Board off: no
     // target at all, so not a single line is sent to the translator.
+    merged.myLang = (merged.targets || [])[0] || ""; // the person's language, also when nothing is sent to a translator
     if (merged.translateOn === false) { merged.showOriginal = true; if (merged.storyBoard === false) merged.targets = []; else merged.trOffVideo = true; }
+    merged.origWanted = merged.showOriginal; // what Live's own lines go by (below may force the original on)
+    // No key for the text engine (a Google key alone is the common case since Live): nothing
+    // is sent to a translator, so no "Translation failed: no key" flashes on every batch, and
+    // the video shows the spoken line, as the popup says. While Live runs, its transcript is
+    // the translation and takes the screen (liveOwnsText).
+    // With a key for the text engine it is the same in "Translate": two Persian texts, one read and one
+    // heard, did not match (operator, 2026-12-04: "two different subtitles that is not matched with the
+    // voice"), so the voice's own words are the translated line while Live runs. "Original only" keeps the
+    // video's captions under the voice, and the Live setting liveText: false keeps the timed subtitles.
+    liveOwnsText = merged.translateOn !== false && merged.liveText !== false;
+    if (merged.translateOn !== false && !textKeySaved) { merged.noTextKey = true; merged.showOriginal = true; merged.targets = []; liveOwnsText = true; }
     return merged;
   }
 
@@ -543,7 +561,7 @@
     }
   }
 
-  function setStatus(text, isError) {
+  function setStatus(text, isError, ms) {
     const el = ensureOverlay();
     el.classList.toggle("copilot-error", !!isError);
     const s = el.querySelector(".copilot-subs__status");
@@ -560,7 +578,7 @@
     }
     if (text) {
       // Errors linger long enough to read; normal status fades quickly.
-      setTimeout(() => { if (s.firstChild && s.firstChild.nodeValue === text) s.classList.remove("show"); }, keyFix ? 30000 : isError ? 12000 : 3000);
+      setTimeout(() => { if (s.firstChild && s.firstChild.nodeValue === text) s.classList.remove("show"); }, ms || (keyFix ? 30000 : isError ? 12000 : 3000));
     }
   }
 
@@ -1011,7 +1029,7 @@
         cues = originalCues.map((c, i) => ({
           startMs: c.startMs, endMs: c.endMs, text: tr[i] || c.text, original: c.text,
         }));
-        model = "gpt-4o-mini";
+        model = "gpt-6-luna";
       }
     }
 
@@ -1080,7 +1098,7 @@
     // the exact deadlock the adopt-harness reproduces. Superseded → vanish.
     if (gen !== undefined && (gen !== engineGen || liveMode)) { dbgSub.stale = "scrape build superseded (during cache read)"; return; }
     const track = loaded || {
-      site, videoId, source: "auto", model: "gpt-4o-mini",
+      site, videoId, source: "auto", model: "gpt-6-luna",
       createdAt: new Date().toISOString(), cues: [],
     };
     const cues = track.cues; // [{ startMs, endMs, original, t:{<target>:text} }]
@@ -1264,9 +1282,7 @@
       // playback, so give it ~32s total before concluding there are none. This
       // replaces the old single 9s timeout that flashed a false "no subtitles".
       if (++wdTries < 5) { watchdog = setTimeout(checkWatchdog, 6000); return; }
-      if (!maybeOfferAudio(settings)) {
-        setStatus("No subtitles found for this clip. If the player has a CC / subtitles button, turn it ON — otherwise this clip has no subtitle track.", true);
-      }
+      if (!maybeOfferAudio(settings)) tellNoCaptions(video);
     };
     watchdog = setTimeout(checkWatchdog, 8000); // first check at 8s, re-check every 6s up to ~32s
     // YouTube: we can't fetch timedtext ourselves (a token-less request returns an
@@ -1316,7 +1332,31 @@
     }, 2000);
     streamCleanup = () => { clearInterval(poll); clearTimeout(watchdog); clearInterval(upgrade); if (ccNudge) clearInterval(ccNudge); };
     applyHideNative(settings.hideNative);
-    setStatus(`Live mode → ${targets.map(langLabel).join(" · ")}. Turn ON the player's CC / subtitles if you see nothing.`);
+    // The site already said this video has no track: say so now, not after the 32 s wait.
+    if (noCaptionsState(video) === "none") { if (!settings.audioFallback || !settings.audioDeviceId) tellNoCaptions(video); }
+    else setStatus((targets.length ? `Translating into ${targets.map(langLabel).join(" · ")} as captions appear.` : "Showing the spoken line as captions appear.") + (ccNudge ? "" : " Nothing showing? Turn on CC in the player."));
+  }
+
+  // ─── no captions: one calm line, once per video (wording: shared/nocaps.js) ───
+  var liveKeySaved = false; // set by getSettings (var: getSettings sits above this line)
+  var textKeySaved = false, liveOwnsText = false; // same: is there a key the text engine can use; does Live's transcript stand in for it
+  var clipTracks = null;    // how many caption tracks the site listed for this clip; null = not known
+  var noCapsToldFor = "";
+  function noCaptionsState(video) {
+    let textTracks = 0, ccButton = false;
+    try { textTracks = [...((video && video.textTracks) || [])].filter((t) => t.kind === "subtitles" || t.kind === "captions").length; } catch (e) {}
+    // YouTube draws its CC button on every video, with or without captions; its track list decides there.
+    if (video && !(adapter && adapter.site === "youtube")) {
+      let box = video; for (let i = 0; i < 6 && box.parentElement && box.parentElement !== document.body; i++) box = box.parentElement;
+      try { ccButton = [...box.querySelectorAll("button,[role=button]")].some((b) => SV_NOCAPS.namesCaptions((b.getAttribute("aria-label") || "") + " " + (b.getAttribute("title") || ""))); } catch (e) {}
+    }
+    return SV_NOCAPS.state({ tracks: clipTracks, textTracks, ccButton });
+  }
+  function tellNoCaptions(video) {
+    const id = lastCacheBase || clipBaseId();
+    if (noCapsToldFor === id) return; // a restart of the engine on the same video doesn't say it again
+    noCapsToldFor = id;
+    setStatus(SV_NOCAPS.line(noCaptionsState(video), { live: liveKeySaved }), false, 9000);
   }
 
   // ─── cue-list mode: the browser exposes the whole caption track (e.g. ZDF) ────
@@ -3584,7 +3624,7 @@
       if (isLiveStream) return;
       for (const tg of settings.targets) {
         send({ type: "CACHE_PUT", key: `${base}:auto:${tg}`,
-          track: { site: adapter?.site, videoId, source: "auto", target: tg, model: "gpt-4o-mini", createdAt: new Date().toISOString(),
+          track: { site: adapter?.site, videoId, source: "auto", target: tg, model: "gpt-6-luna", createdAt: new Date().toISOString(),
             title: pageTitle, url: pageUrl, totalCues: cues.length,
             cues: cues.filter((c) => c.t[tg]).map((c) => ({ startMs: c.startMs, endMs: c.endMs, text: c.t[tg], o: c.original, sid: c.spk && c.spk.id, sg: c.spk && c.spk.g,
               dt: c.grp && c === c.grp.cues[0] ? (c.grp.d || undefined) : undefined })) } });
@@ -3947,18 +3987,104 @@
     }
     setStatus("Live Translate — listening…");
   }
+  // One row per Live line, filled from a fixed start. Measured on the operator's video (2026-12-03): a
+  // 90-character page wrapped at 24em, so the translated line went from 35 to 65 px high and pushed the
+  // spoken line up 30 px and back, and being centred, every new word moved all the words before it.
+  // Now a line never wraps, and the line being read starts at the edge of a centred column
+  // (styles/overlay.css, .copilot-live) and grows in its reading direction; when the row is full, the next
+  // words start a new row. A burst
+  // that overfills the row first fills it, and turns on the next update, so no word is skipped.
+  // LIVE-FIT-BEGIN
+  function liveFitStep(st, text, most) {
+    if (!(text.startsWith(st.src) || st.src.startsWith(text))) { st.from = 0; st.n = 0; } // a new page from the interpreter
+    st.src = text;
+    const words = text.split(" ");
+    if (st.from >= words.length) { st.from = 0; st.n = 0; }
+    let k = most(words, st.from);                       // how many words fit on the row, from st.from (at least 1)
+    if (st.from + k < words.length && k <= st.n) { st.from += k; k = most(words, st.from); } // the row was already full
+    st.n = k;
+    return { from: st.from, to: st.from + k, waiting: st.from + k < words.length };
+  }
+  // LIVE-FIT-END
+  const liveFit = { __orig: { src: "", from: 0, n: 0 }, __live: { src: "", from: 0, n: 0 } };
+  let liveFitT = 0;
+  function liveFitLine(row, key, text, hl) {
+    const fits = () => row.scrollWidth <= row.clientWidth + 1;
+    const most = (words, from) => {
+      let k = words.length - from;
+      setLineText(row, words.slice(from, from + k).join(" "));
+      while (k > 1 && !fits()) { k--; setLineText(row, words.slice(from, from + k).join(" ")); }
+      return k;
+    };
+    const prev = liveFit[key].src, r = liveFitStep(liveFit[key], text, most);
+    if (hl) {
+      // The same row again, word by word, so each word can light up (setLineText draws the spans).
+      const shown = text.split(" ").slice(r.from, r.to);
+      setLineText(row, shown.join(" "), shown.map((t) => ({ t })));
+      const sg = liveSung[key];
+      liveSungStep(sg, prev, text);
+      liveSungPaint(row, key);
+      if (!sg.t && sg.to < sg.total) sg.t = setTimeout(() => liveSungTick(key), liveSungPace(sg.total - sg.to));
+    }
+    return r.waiting;
+  }
+  // Word highlight on the voice's line. Live sends words, not their times, so the words light up one
+  // after the other at speaking pace from the moment they arrive, faster when the voice is ahead: an
+  // estimate, like the spread a subtitle file without word times gets (estimateUnits). The operator
+  // (2026-12-04) saw Live's text without the highlight every other subtitle has.
+  // LIVE-SUNG-BEGIN
+  function liveSungStep(sg, prev, text) { // sg.to = how many words of the page are lit; sg.total = how many it has
+    const a = prev ? prev.split(" ") : [], b = text.split(" ");
+    let same = 0;
+    while (same < a.length && same < b.length && a[same] === b[same]) same++;
+    if (same === a.length - 1 && same < b.length && b[same].startsWith(a[same])) same++; // the last word only grew ("hel" → "hello")
+    if (same < a.length) sg.to = Math.min(sg.to, same); // a new page, or the interpreter rewrote it from this word on
+    sg.total = b.length;
+    sg.to = Math.min(sg.to, sg.total);
+    return sg;
+  }
+  function liveSungPace(left) { return left > 8 ? 110 : left > 4 ? 190 : 300; } // ms until the next word lights up
+  // LIVE-SUNG-END
+  const liveSung = { __orig: { to: 0, total: 0, t: 0 }, __live: { to: 0, total: 0, t: 0 } };
+  function liveSungPaint(row, key) {
+    const w = row && row.__svW;
+    if (!w) return;
+    const from = liveFit[key].from, to = liveSung[key].to;
+    w.spans.forEach((s, i) => s.classList.toggle("sung", from + i < to));
+  }
+  function liveSungTick(key) {
+    const sg = liveSung[key];
+    sg.t = 0;
+    if (!liveMode) return;
+    if (sg.to < sg.total) { sg.to++; liveSungPaint(document.querySelector('#copilot-subs .copilot-subs__line[data-cs-key="' + key + '"]'), key); }
+    if (sg.to < sg.total) sg.t = setTimeout(() => liveSungTick(key), liveSungPace(sg.total - sg.to));
+  }
   async function liveShow(orig, out) {
     const settings = await getSettings();
     await liveEnter();
     const overlay = document.getElementById("copilot-subs");
     if (!overlay) return;
+    overlay.classList.add("copilot-live");
     const rows = overlay.querySelectorAll(".copilot-subs__line");
     const ro = rows[0], rt = rows[1];
+    // Subtitles "Off" means off here too: the voice goes on, nothing is written on the video.
+    if (!settings.enabled) { rows.forEach((r) => (r.style.display = "none")); return; }
+    let waiting = false; // words that did not fit the row yet
     if (ro) {
-      if (settings.showOriginal && orig) { setLineText(ro, orig); ro.style.display = "block"; ro.dir = isRTL(orig) ? "rtl" : "ltr"; }
+      if (settings.origWanted && orig) { ro.style.display = "block"; ro.dir = isRTL(orig) ? "rtl" : "ltr"; waiting = liveFitLine(ro, "__orig", orig) || waiting; }
       else ro.style.display = "none";
     }
-    if (rt && out) { out = fixQ(out, (settings.targets && settings.targets[0]) || ""); setLineText(rt, out); rt.style.display = "block"; rt.dir = isRTL(out) ? "rtl" : "ltr"; }
+    if (rt && out) { const shown = fixQ(out, settings.myLang || ""); rt.style.display = "block"; rt.dir = isRTL(shown) ? "rtl" : "ltr"; waiting = liveFitLine(rt, "__live", shown, settings.karaokeHl !== false) || waiting; }
+    // The big line is anchored at its start; the small one too when it reads the same way (overlay.css, .sv-anchored).
+    if (ro && rt) {
+      const oOn = ro.style.display !== "none", tOn = rt.style.display !== "none";
+      const big = tOn && (settings.bigLine === "tr" || !oOn) ? rt : oOn ? ro : rt;
+      ro.classList.toggle("sv-anchored", oOn && (ro === big || ro.dir === big.dir));
+      rt.classList.toggle("sv-anchored", tOn && (rt === big || rt.dir === big.dir));
+    }
+    // Nothing new arrives for a moment and words are still waiting: turn the row so they are not lost.
+    clearTimeout(liveFitT);
+    if (waiting) liveFitT = setTimeout(() => { if (liveMode) liveShow(orig, out); }, 1200);
     // A quiet room keeps the last line ~8s, then the overlay clears until the
     // next spoken line — live has no cue end times to honor.
     clearTimeout(liveIdleT);
@@ -3976,13 +4102,15 @@
     if (!liveMode) return;
     liveMode = false;
     liveVoiceOnly = true;
-    clearTimeout(liveIdleT);
+    clearTimeout(liveIdleT); clearTimeout(liveFitT);
+    { const o = document.getElementById("copilot-subs"); if (o) o.classList.remove("copilot-live"); }
     setStatus("Perfect-sync subtitles are back — Live keeps speaking the translation.");
   }
   function liveEnd() {
     if (!liveMode) return;
     liveMode = false;
-    clearTimeout(liveIdleT);
+    clearTimeout(liveIdleT); clearTimeout(liveFitT);
+    { const o = document.getElementById("copilot-subs"); if (o) o.classList.remove("copilot-live"); }
     currentRunKey = null;
     schedule(); // normal engine takes the overlay back
   }
@@ -4050,9 +4178,11 @@
 
     // Streaming sources: if the browser exposes the full caption track (e.g. ZDF),
     // use it for perfect-sync pre-translation; otherwise scrape on-screen captions.
+    clipTracks = null; // nothing known about this clip's tracks yet
     if (adapter.stream) {
       const cueList = await waitFor(() => getAllCues(video), 3000);
       if (stale()) { dbgSub.stale = "start superseded (waiting for cues)"; return; }
+      if (cueList && cueList.length && liveMode && liveOwnsText) { dbgSub.adopt = "cuelist held back (live transcript is the translation)"; return; }
       if (cueList && cueList.length) { dbgSub.adopt = "cuelist(stream) " + cueList.length; liveYieldToCuelist(); await runCueListMode(settings, video, cueList, gen); return; }
       if (liveMode) { dbgSub.adopt = "scrape suppressed (live voice active)"; return; }
       dbgSub.adopt = "scrape (stream: no track cues yet)";
@@ -4069,13 +4199,15 @@
     // list for this clip, use it — full pre-translate lookahead, same as ZDF/DW.
     {
       const inter = getAllCues(video);
+      if (inter && inter.length && liveMode && liveOwnsText) { dbgSub.adopt = "cuelist held back (live transcript is the translation)"; return; }
       if (inter && inter.length) { dbgSub.adopt = "cuelist(file) " + inter.length; liveYieldToCuelist(); await runCueListMode(settings, video, inter, gen); return; }
       dbgSub.adopt = "file not usable at start #" + dbgSub.starts + (dbgSub.hold ? " (" + dbgSub.hold + ")" : "");
     }
 
-    setStatus("Loading captions…");
+    if (liveMode && liveOwnsText) { dbgSub.adopt = "captions not loaded (live transcript is the translation)"; return; }
+    if (!liveMode) setStatus("Loading captions…"); // not over a Live transcript: a changed setting restarts this and the line flashed
     let tracks = [];
-    try { tracks = await adapter.getCaptionTracks(videoId); } catch { tracks = []; }
+    try { tracks = await adapter.getCaptionTracks(videoId); clipTracks = tracks.length; } catch { tracks = []; } // a throw leaves "not known"
     // THE await that bit in production: getCaptionTracks is a real network call,
     // and the intercepted caption file routinely lands while it's in flight.
     if (stale()) { dbgSub.stale = "start superseded (during getCaptionTracks)"; return; }
@@ -4094,7 +4226,7 @@
         // Turn ON the player's CC: that makes YouTube fetch its real caption file
         // (with the token), which we intercept and upgrade to perfect-sync with
         // pre-translation. Until then, scrape the on-screen captions line by line.
-        setStatus("Turn ON the player's CC (subtitles) — then I'll pre-translate the whole track in sync.", true);
+        if (!liveMode) setStatus("Looking for this video's captions…");
         if (liveMode) { dbgSub.adopt = "scrape suppressed (live voice active)"; return; }
         dbgSub.adopt = "scrape (direct download empty) at start #" + dbgSub.starts;
         await startStream(settings, video, gen);
@@ -4102,9 +4234,8 @@
       }
       if (liveMode) return; // live transcript lines already cover the no-captions case
       if (!maybeOfferAudio(settings)) {
-        setStatus(originalTrack
-          ? "The caption file couldn't be downloaded for this video."
-          : "No caption track on this video.", true);
+        if (originalTrack) setStatus("The caption file couldn't be downloaded for this video.", true);
+        else tellNoCaptions(video);
       }
       return;
     }
@@ -4230,7 +4361,9 @@
         // that's the only text source there is.
         // Heartbeats repeat running:true every 2s — announce the takeover ONCE
         // (the re-announcing toast was flashing on the video every beat).
-        if (cueListActive && !liveMode) { if (!liveVoiceOnly) { liveVoiceOnly = true; setStatus("Live Translate — voice over your subtitles."); } }
+        // In "Translate" the transcript is the translation (liveOwnsText: the voice and the text must say
+        // the same words), so it takes the screen (liveEnter tears the caption engine down).
+        if (cueListActive && !liveMode && !liveOwnsText) { if (!liveVoiceOnly) { liveVoiceOnly = true; setStatus("Live Translate — voice over your subtitles."); } }
         else if (!liveVoiceOnly) liveEnter(); // take the stage immediately — silence the scrape engine
       }
       if (msg.error) setStatus("Live: " + msg.error, true);

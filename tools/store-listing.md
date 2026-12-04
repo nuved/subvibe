@@ -16,53 +16,70 @@ once:
   are functional, not decorative, and never appear as a marketing list. Product
   UI screenshots are fine. When in doubt, cut the brand.
 
-Daylight re-shoot (2026-08-10): assets regenerated on the light UI — see the
-Screenshots section at the bottom for the dashboard order.
+Two editions (2026-12-03): the Chrome Web Store carries the simple edition
+(`./build.sh --store`): Live Translate, subtitles, styles, Film mode, Library.
+No Learn tab, story board, Shot, Clip or Claude Code bridge, so the listing
+promises none of them. The title and the short description are NOT typed into
+the dashboard: the store reads them from manifest.json (`name`, `description`).
 
-## Name (max 75 chars)
+1330.5 (2026-12-04): the operator dropped "AI" from the title and chose the
+one that says what it does. Screenshots re-shot on today's popup (Live on top,
+two tabs); the store still showed the dark August popup.
 
-SubVibe — Live translation & AI subtitles for any video
+## Name (manifest.json `name`, max 75 chars)
 
-## Short description (max 132 chars)
+SubVibe - Live Translate & Subtitles for Video
 
-Hear and read any video in your language — live voice translation, AI
-subtitles, and a vocab trainer built from what you watch.
+## Short description (manifest.json `description`, max 132 chars)
 
-Paste everything below the line into Store listing → Description.
+Hear or read any video in your language: live voice translation and in-sync
+subtitles, cached free on replay.
+
+Paste everything between the two lines into Store listing → Description.
 
 ---
 
-Every video speaks your language. SubVibe translates what you watch — as a
-live voice you hear, or as perfectly timed subtitles you read — and quietly
-turns it all into your personal vocabulary trainer.
+Hear or read any video in your language. SubVibe translates what you watch,
+as a live voice you hear or as subtitles timed exactly to the player, with a
+karaoke highlight that lights up each word as it's spoken.
 
 Bring your own API key (OpenAI, Anthropic, or Google). Everything runs directly
 from your browser to the provider you choose — no SubVibe servers, no account,
 no tracking. Translated videos are cached on your device, so replays are free.
 
+New in this version
+
+• Live Translate runs on Google's newest Gemini live-translation model, and
+  it is told what the video is about, so it knows the names and the topic
+• While the live voice speaks, its words appear on the video and light up
+  as you hear them, so what you read is what you hear
+• A new look: a calm light theme, a dark theme, and Live Translate on top,
+  one click away
+• Word highlight in five colours, with a preview of your subtitles right in
+  the settings
+• A setup guide for language and keys, and a key check that says plainly
+  what is wrong with a key
+• Newer translation models to choose from
+
 Two ways to follow a video
 
 • Live Translate — hear the video in your language as it plays, powered by
-  Google Gemini. It captures the tab's own audio (never your microphone),
-  works across 70+ languages, and starts with one click.
+  Google Gemini. It listens to the tab's own sound, so no microphone is
+  needed, works across 70+ languages, and starts with one click.
 • Subtitles — reads the video's own caption track and translates ahead of the
   playhead, so lines land exactly on time. Show a second language beside the
   original for learning.
 
-Learn while you watch
-
-• Click any word for its meaning, level (A1–C2) and grammar, with the real
-  sentence it appeared in — one tap saves it to a built-in Leitner
-  spaced-repetition trainer
-• Your word list grows free from the subtitle cache of what you already
-  watched — review it any time, no extra cost
-
 More of what it does
 
-• Karaoke word highlight — follow along word by word as it's spoken
+• Karaoke word highlight — follow along word by word as it's spoken, built for
+  language learners
 • Make it yours — style presets plus full control of font, size, color, and
   position; drag the subtitles anywhere. Styling and karaoke also work on the
-  video's own original captions, with no translation and no cost.
+  video's own original captions, with no translation and no cost — handy for
+  learners, or just to resync captions to the picture.
+• Film mode — a voice reads the translated subtitles aloud, for the videos
+  you would rather listen to
 • Bring your own key — nothing is billed by SubVibe; you pay your provider
   directly, usually cents an hour
 • Sync dock for time-shifted live streams; recorded videos stay frame-exact
@@ -70,6 +87,7 @@ More of what it does
 • Local library and cache — every translated video is saved on your device;
   replays are instant and free
 • Cost meter — see what today's watching actually cost
+• Light and dark theme
 
 Where it works
 
@@ -79,9 +97,10 @@ every other page it stays completely inactive.
 
 Privacy
 
-Your keys and your cache never leave your device. Subtitle and audio text is
-sent only to the AI provider you configured, with your own key. No analytics,
-no tracking, no middleman. Full policy: see the Privacy link on this page.
+Your keys and your cache never leave your device. Subtitle text, and for Live
+Translate the tab's sound, go only to the AI provider you configured, with
+your own key. No analytics, no tracking, no middleman. Full policy: see the
+Privacy link on this page.
 
 Made with care by an independent developer. Version numbers honor the maker's
 father — that's why they start at 1330.
@@ -90,12 +109,13 @@ father — that's why they start at 1330.
 
 ## Screenshots (dashboard order — store max 5)
 
-1. store-hero-1280x800.jpg      — real footage, dual karaoke subtitles
-2. store-live-1280x800.jpg      — Live Translate running (the differentiator)
-3. store-subtitles-1280x800.jpg — engines, languages, cached-free story
-4. store-learn-1280x800.jpg     — words → Leitner trainer
-5. store-trust-1280x800.jpg     — private by architecture
-   (spare: store-style-1280x800.jpg)
+1. the real-footage shot already in the store (two lines, karaoke)
+2. the second real-footage shot already in the store
+3. store-live-1280x800.png      — Live Translate running, its settings open
+4. store-subtitles-1280x800.png — engine, model, cached-free story
+5. store-style-1280x800.png     — preview, looks, size, in the dark theme
+   (spares: store-trust-1280x800.jpg, store-hero-1280x800.jpg; store-learn is
+   for the full edition only and must not go to the store)
 
 ## Promo tiles
 

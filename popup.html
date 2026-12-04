@@ -231,9 +231,13 @@
     .wdot.done { background: var(--teal-600); }
 
     /* The version line doubles as the tribute's door: park the mouse on it and
-       the 2.5s color/glow transition IS the countdown — full mint = unlocked. */
-    header .ver { color: var(--muted); font-size: 10px; margin: 1px 0 0; transition: color 2.5s ease, text-shadow 2.5s ease; }
-    header .ver.arming { color: #7fe0b0; text-shadow: 0 0 9px rgba(127, 224, 176, .55); }
+       the 2.5s color/glow transition IS the countdown (the logo is a door too). */
+    header .ver { color: var(--muted); font-size: 10px; margin: 1px 0 0; transition: color .6s ease, text-shadow .6s ease, letter-spacing .6s ease; }
+    /* Candle-light, not mint: a deep gold on the cream page with a warm halo, and the logo lights with it.
+       It builds over the 2.5 s of the hold and lets go quickly. */
+    header .ver.arming { color: #a8650a; text-shadow: 0 0 6px rgba(255, 190, 70, .95), 0 0 16px rgba(240, 150, 30, .6); letter-spacing: .04em; transition-duration: 2.5s; }
+    header img { transition: box-shadow .6s ease, transform .6s ease, filter .6s ease; }
+    header img.arming { box-shadow: 0 0 0 3px rgba(255, 196, 84, .9), 0 0 18px 7px rgba(240, 150, 30, .7), 0 0 44px 14px rgba(224, 96, 52, .35); transform: scale(1.08); filter: saturate(1.15) brightness(1.05); transition-duration: 2.5s; }
 
     /* toggle switch */
     .switch { position: relative; display: inline-block; width: 38px; height: 22px; flex: none; }
@@ -243,15 +247,17 @@
     .switch input:checked + .slider { background: var(--accent); }
     .switch input:checked + .slider::before { transform: translateX(16px); }
 
-    section { padding: 12px 16px; border-top: 0; }
+    section { padding: 8px 16px; border-top: 0; }
+    section > details.customize:first-child { margin-top: 0; }
+    .hint:empty, .selwarn:empty { display: none; } /* an empty line takes no room (tools/layout found 43 px of nothing under the Live button) */
     .lbl { display: flex; align-items: baseline; justify-content: space-between; font-weight: 600; margin: 0 0 7px; }
     .lbl a { color: var(--accent); font-weight: 500; font-size: 11px; text-decoration: none; }
     .lbl a:hover { text-decoration: underline; }
     .hint { color: var(--muted); font-weight: 400; font-size: 11px; }
     .setuplink { display: block; margin-top: 8px; text-align: center; font-size: 12px; color: var(--muted); }
-    .livenote { margin-top: 6px; font-size: 11px; color: var(--muted); }
-    .livenote > summary { cursor: pointer; }
-    .livenote > p { margin: 4px 0 0; line-height: 1.45; color: var(--ink, inherit); overflow-wrap: anywhere; }
+    /* the same fold as "Live settings" under it: one design for the things that open */
+    .livenote { margin-top: 6px; }
+    .livenote > p { margin: 3px 0 0; font-size: 11.5px; line-height: 1.45; color: var(--ink, inherit); overflow-wrap: anywhere; }
     /* "?" help dot: a soft filled disc, warms to the accent on hover/focus; the
        text shows in .svtip below (popup.js), not the OS tooltip. */
     .info { display: inline-grid; place-items: center; width: 18px; height: 18px; margin-left: 6px; flex: none;
@@ -322,7 +328,7 @@
     .chip .fl { font-size: 13px; }
     .chip.primary { border-color: var(--accent); background: var(--accent-soft); }
     .chip .star { color: var(--accent); font-size: 10px; margin: 0 1px; }
-    .chip button { background: transparent; color: var(--muted); font-size: 14px; line-height: 1; padding: 0 3px; }
+    .chip button { background: transparent; color: var(--muted); font-size: 14px; line-height: 1; padding: 0 3px; min-width: 22px; min-height: 22px; }
     .chip button:hover { color: var(--red); }
     .chips:empty::after { content: "No language yet — add one below"; color: var(--muted); font-size: 11px; }
 
@@ -371,6 +377,7 @@
     .livecard { display: flex; flex-direction: column; gap: 12px;
       background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 14px; }
     .livecard .row { margin-top: 0; } /* the card's gap owns the spacing */
+    .liverow + .liverow { margin-top: 8px; } /* two switches in a row had no air between them */
     .livebtn { width: 100%; display: flex; align-items: center; justify-content: center; gap: 10px;
       padding: 13px 16px; border-radius: 8px; background: var(--coral-600); color: #fff;
       font-weight: 600; font-size: 14px; box-shadow: var(--shadow-glow);
@@ -407,6 +414,9 @@
       0%, 100% { box-shadow: var(--shadow-glow); }
       50% { box-shadow: 0 6px 26px rgba(244,93,72,.5); }
     }
+    .livenum { font-size: 10px; opacity: .7; margin-top: 2px; }
+    .livelang { margin: 0 0 8px; }
+    .selwarn a { color: var(--coral-600, inherit); font-weight: 600; }
     .liveperm { margin: 0; color: var(--muted); font-size: 11px; line-height: 1.5; }
     .livesettings { margin-top: 10px; }
     .livesettings > summary { font-size: 12px; color: var(--muted); }
@@ -417,8 +427,8 @@
        page origin); the content script injects it with absolute URLs instead. */
     @font-face { font-family: "Baloo 2"; font-weight: 800; font-display: swap;
       src: url("fonts/Baloo2-ExtraBold-latin.woff2") format("woff2"); }
-    .prevwrap { height: 48px; border-radius: var(--radius); border: 1px solid var(--border); overflow: hidden;
-      display: flex; align-items: center; justify-content: center; margin-bottom: 8px;
+    .prevwrap { min-height: 84px; padding: 12px 8px; box-sizing: border-box; border-radius: var(--radius); border: 1px solid var(--border); overflow: hidden;
+      display: flex; flex-direction: column; gap: 5px; align-items: center; justify-content: center; margin-bottom: 0;
       background: linear-gradient(135deg, #232c3d 0%, #0e1420 55%, #1b2436 100%); }
     .prevtext { font-size: 14px; white-space: nowrap; }
     .presets button { position: relative; }
@@ -436,6 +446,16 @@
       border-radius: 6px; background: var(--panel); flex: none; }
     .sizeval { min-width: 38px; text-align: right; color: var(--muted); font-weight: 600; font-size: 11.5px; }
     details.customize { border-top: 0; margin-top: 10px; }
+    /* A fold opens and closes smoothly, and the folds of one tab (name="…") are an accordion: opening one
+       closes the other with the same motion. Nothing stays open for the next visit (popup.js, initFolds).
+       Operator, 2026-12-04: a fold stayed open for ever and the page became confusing.
+       The content is clipped only while it moves: a settled fold lets a menu inside it hang over its edge. */
+    :root { interpolate-size: allow-keywords; }
+    details.customize::details-content { block-size: 0; opacity: 0; overflow: clip;
+      transition: block-size .42s cubic-bezier(.22, .8, .24, 1), opacity .34s ease, content-visibility .42s allow-discrete; }
+    details.customize[open]::details-content { block-size: auto; opacity: 1; }
+    details.customize.settled[open]::details-content { overflow: visible; }
+    @media (prefers-reduced-motion: reduce) { details.customize::details-content { transition: none; } }
     details.customize > summary { display: flex; align-items: center; gap: 7px; padding: 8px 10px;
       background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius);
       font-size: 12.5px; color: var(--text2); }
@@ -443,14 +463,14 @@
     /* line-art chevron: points down when the fold will expand downward, up to collapse */
     /* same line-art chevron as the selects, drawn with a mask so it takes the text colour */
     details.customize > summary::after { content: ""; float: none; margin-left: auto; flex: none; width: 10px; height: 6px;
-      background: var(--muted); transition: transform .15s;
+      background: var(--muted); transition: transform .42s cubic-bezier(.22, .8, .24, 1);
       -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / 10px 6px no-repeat;
               mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / 10px 6px no-repeat; }
     details.customize[open] > summary::after { content: ""; transform: rotate(180deg); }
     details.customize > summary .hint { font-weight: 400; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     /* the value hint belongs to the collapsed bar; an open fold shows the controls themselves */
     details.customize[open] > summary .hint { display: none; }
-    .resetstyle { background: transparent; color: var(--muted); font-weight: 600; font-size: 11px; padding: 2px 0; }
+    .resetstyle { background: transparent; color: var(--muted); font-weight: 600; font-size: 11px; padding: 2px 0; min-height: 24px; }
     .resetstyle:hover { color: var(--accent); }
 
     /* sync dock: − / typed delay / + with a reset underneath (− earlier, + later) */
@@ -466,7 +486,7 @@
     .syncval input::-webkit-inner-spin-button, .syncval input::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
     .syncunit { position: absolute; right: 10px; top: 50%; transform: translateY(-50%);
       color: var(--muted); font-size: 11px; pointer-events: none; }
-    .syncreset { display: block; margin: 8px auto 0; background: transparent; color: var(--muted); font-weight: 600; font-size: 11px; }
+    .syncreset { display: block; margin: 6px auto 0; background: transparent; color: var(--muted); font-weight: 600; font-size: 11px; min-height: 24px; }
     .syncreset:hover { color: var(--accent); }
 
     details { border-top: 1px solid var(--divider); }
@@ -539,22 +559,41 @@
     .tabs .tab:hover { background: var(--surface-2); color: var(--ink); }
     .tabs .tab.on { background: var(--ink); color: var(--bg); }
 
-    /* hidden tribute card — logo triple-tap, or hold the version line 2.5s.
-       The glow sits behind the text and the portrait's lower half (focal 62%),
-       melting to black at the edges; contents fade in over 1.5s; the whole
-       card is a close target, hinted at the very bottom. */
+    /* hidden tribute card — logo triple-tap, or rest the mouse on the logo or the version line 2.5s.
+       Candle light, like the glow that opens it: a warm glow behind the text and the portrait's
+       lower half (focal 62%), melting to black at the edges; contents fade in over 1.5s. It stays
+       about nine seconds and then leaves by itself (operator, 2026-12-03: "closed automatically
+       slowly, with a beauty animation"): the words go first, the portrait warms to gold, rises
+       and dissolves into the light, and only then the dark lets the popup back. A click leaves sooner. */
     .memcard { position: fixed; inset: 0; z-index: 50; display: flex; cursor: default;
-      background: radial-gradient(circle at 50% 62%, #10261f 0%, #0a1712 46%, #000 84%);
-      flex-direction: column; align-items: center; justify-content: center; gap: 18px; padding: 16px;
+      background: radial-gradient(circle at 50% 62%, #33210d 0%, #170f07 46%, #000 84%);
+      flex-direction: column; align-items: center; justify-content: center; gap: 13px; padding: 16px 16px 34px;
       opacity: 0; transition: opacity 1.5s ease; }
     .memcard.show { opacity: 1; }
     .memcard[hidden] { display: none; }
+    .memcard.leaving { opacity: 0; transition: opacity 1.6s ease-in 2.4s; pointer-events: none; }
+    .memcard .memname, .memcard .memded, .memcard .memverse, .memcard .memhint, .memcard .memclose { transition: opacity 1.2s ease; }
+    .memcard.leaving .memname, .memcard.leaving .memded, .memcard.leaving .memverse, .memcard.leaving .memhint, .memcard.leaving .memclose { opacity: 0; }
+    .memcard.leaving .memart { animation: memrise 3.6s ease-in forwards; }
+    @keyframes memrise {
+      0%   { opacity: 1; transform: none; filter: blur(0); color: #F6EDDD; text-shadow: none; }
+      35%  { opacity: 1; transform: translateY(-3px); filter: blur(0); color: #FFDC94; text-shadow: 0 0 6px rgba(255, 190, 70, .8); }
+      100% { opacity: 0; transform: translateY(-26px) scale(1.05); filter: blur(7px); color: #FFB84D; text-shadow: 0 0 18px rgba(255, 170, 50, .9); }
+    }
+    .memcard.leaving.quick { transition: opacity .7s ease; }
+    .memcard.leaving.quick .memart { animation-duration: .7s; }
+    @media (prefers-reduced-motion: reduce) { .memcard.leaving { transition: opacity .7s ease; } .memcard.leaving .memart { animation: none; } }
     .memart { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 4px; line-height: 1.04;
-      color: #EAF2EC; /* PINNED bright — the card is always dark; theme vars went dark-on-dark here */ white-space: pre; margin: 0; letter-spacing: 0; max-width: 100%; overflow: hidden; }
+      color: #F6EDDD; /* PINNED bright — the card is always dark; theme vars went dark-on-dark here */ white-space: pre; margin: 0; letter-spacing: 0; max-width: 100%; overflow: hidden; }
     .memname { color: #ffffff; font-weight: 800; font-size: 13.5px; letter-spacing: .3px; margin-top: 4px; }
-    .memded { color: #a3c1b4; font-size: 11px; text-align: center; line-height: 1.65; max-width: 296px; }
+    .memded { color: #dcc7a4; font-size: 11px; text-align: center; line-height: 1.65; max-width: 296px; }
+    /* his verse: two half-lines in Persian, the English under them */
+    .memverse { text-align: center; margin-top: -4px; }
+    .memverse p { margin: 0; }
+    #memVerse { color: #f1cf8a; font-family: Vazirmatn, Vazir, Tahoma, sans-serif; font-size: 13px; line-height: 1.75; white-space: pre-line; }
+    #memVerseEn { color: rgba(220, 199, 164, .7); font-size: 10.5px; font-style: italic; margin-top: 3px; max-width: 300px; }
     .memhint { position: absolute; bottom: 14px; left: 0; right: 0; text-align: center;
-      color: rgba(139, 149, 166, .45); font-size: 10px; letter-spacing: .3px; }
+      color: rgba(214, 190, 150, .45); font-size: 10px; letter-spacing: .3px; }
     .memclose { position: absolute; top: 8px; right: 11px; background: transparent; color: rgba(255,255,255,.55); font-size: 20px; line-height: 1; }
     .memclose:hover { color: #fff; }
     .updnote { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; margin: 0 0 10px; padding: 8px 10px; border-radius: var(--r-sm); background: var(--coral-100); color: var(--ink); font-size: 12px; line-height: 1.4; }
@@ -593,28 +632,31 @@
         <button class="btn-primary" id="finishSetup" style="width:100%; margin-top:8px;">Finish setup (2 min)</button>
         <a href="welcome.html" class="openWelcome setuplink">Or let the setup guide walk you through it →</a>
       </div>
-      <button class="livebtn" id="liveBtn">▶ Start Live Translate</button>
-      <p class="liveperm" id="livePerm">🔒 Capturing this tab's audio safely — no microphone access required.</p>
+      <!-- One language, in sight: the voice and the subtitles both use it (it was two settings, one inside a closed fold). -->
+      <div class="row liverow livelang">
+        <span class="rowlbl" title="Your language. The Live voice speaks it and the subtitles are written in it, on every video.">Translate into</span>
+        <div class="ac" style="flex:1;">
+          <span class="acflag" id="liveLangFlag" hidden></span>
+          <input type="text" id="liveLangSearch" placeholder="Search a language…" autocomplete="off" spellcheck="false" />
+          <div class="menu" id="liveLangMenu"></div>
+        </div>
+      </div>
+      <button class="livebtn" id="liveBtn">▶ Hear it in your language</button>
+      <p class="liveperm" id="livePerm">🔒 Live Translate speaks your language over the video. No microphone needed.</p>
+      <!-- What Live is doing right now, in words, where it can be seen (it used to sit inside the closed fold below). -->
+      <div id="liveStatus" class="hint"></div>
+      <div id="liveNumbers" class="hint livenum" hidden></div>
       <details class="customize" id="liveSettingsFold">
-        <summary>Live settings <span class="hint">audio language · input device</span></summary>
+        <summary>Live settings <span class="hint">sound source · timing · note</span></summary>
         <div class="row liverow">
-          <span class="rowlbl">Audio language</span>
-          <div class="ac" style="flex:1;">
-            <span class="acflag" id="liveLangFlag" hidden></span>
-            <input type="text" id="liveLangSearch" placeholder="Search a language…" autocomplete="off" spellcheck="false" />
-            <div class="menu" id="liveLangMenu"></div>
-          </div>
-        </div>
-        <div class="row liverow">
-          <span class="rowlbl">Input device</span>
+          <span class="rowlbl">Sound source</span>
           <select id="liveDevice" style="flex:1;" title="Pick your loopback device (e.g. BlackHole) to hear the tab's audio — shared with the audio-transcription fallback"></select>
-          <span class="info" title="Experimental — hears the audio and speaks the translation a moment behind. Free on Gemini's live tier and works with any site's sound.">i</span>
         </div>
         <div class="row liverow">
-          <label class="rowlbl" for="liveSync">Line up the original</label>
+          <label class="rowlbl" for="liveSync">Original sound</label>
           <select id="liveSync" style="flex:1;" title="The translated voice runs a few seconds behind. The original sound you hear under it waits the same time, so the two match.">
-            <option value="auto">Auto: wait for the voice</option>
-            <option value="off">Off: original on time</option>
+            <option value="auto">Auto: waits for the voice</option>
+            <option value="off">On time: does not wait</option>
             <option value="1">1 s</option>
             <option value="2">2 s</option>
             <option value="3">3 s</option>
@@ -627,11 +669,15 @@
           <label for="liveBrief">Tell the interpreter about the video</label>
           <span class="info" title="Before Live starts, the translator is told the video's title, your kept names and terms, and, where the video has captions, the names and terms heard in it, so they come out right. Reading the captions is one small request on your Gemini key (about $0.001 a video, shown in Activity). Needs Gemini 4 Live Translate.">i</span>
         </div>
-        <div id="liveStatus" class="hint" style="min-height:13px;"></div>
-        <details id="liveNote" class="livenote" hidden>
-          <summary>What the interpreter was told</summary>
+        <div class="row liverow">
+          <label class="switch"><input type="checkbox" id="liveText" /><span class="slider"></span></label>
+          <label for="liveText">Show the voice's words on the video</label>
+          <span class="info" title="On: while Live speaks, the translated line on the video is what the voice says, so you read what you hear. Off: the video keeps its timed subtitles and their translation, which can use other words than the voice. In Original only, the video's captions always stay.">i</span>
+        </div>
+        <div id="liveNote" class="livenote" hidden>
+          <span class="hint">What it was told for this video</span>
           <p id="liveNoteText"></p>
-        </details>
+        </div>
       </details>
     </div>
   </section>
@@ -664,7 +710,7 @@
     <div class="row" style="margin-top:0;">
       <span class="rowlbl">Translation engine</span>
       <select id="translationProvider" style="flex:1;">
-        <option value="openai">OpenAI GPT-4o-mini (cheapest)</option>
+        <option value="openai">OpenAI GPT-6 Luna (cheapest)</option>
         <option value="claude">Claude (Anthropic API key)</option>
         <option value="claude-cli">Claude Code (your Claude subscription)</option>
       </select>
@@ -683,20 +729,18 @@
 
   <!-- API keys live in their own "Keys" tab now (last tab). -->
 
-  <!-- Languages -->
-  <section>
-    <div class="lbl">Translate to <span class="hint">first = primary</span></div>
-    <div class="chips" id="chips"></div>
-    <div class="ac">
-      <input type="text" id="langSearch" placeholder="Add a language…" autocomplete="off" />
-      <div class="menu" id="langMenu"></div>
-    </div>
-  </section>
+  <!-- The language is the "Translate into" row at the top; a second subtitle language lives in Translation options. -->
 
   <!-- Translation options -->
   <section>
-    <details class="customize" id="transFold">
+    <details class="customize" id="transFold" name="subFolds">
       <summary>Translation options <span class="hint" id="transVal"></span></summary>
+      <div class="lbl" style="margin-top:9px;">Subtitle languages <span class="hint">the first is yours; add one for a second line</span></div>
+      <div class="chips" id="chips"></div>
+      <div class="ac">
+        <input type="text" id="langSearch" placeholder="Add a language…" autocomplete="off" />
+        <div class="menu" id="langMenu"></div>
+      </div>
       <div class="row" style="margin-top:7px;">
         <label class="switch"><input type="checkbox" id="keepNames" /><span class="slider"></span></label>
         <label for="keepNames">Keep names &amp; brands untranslated</label>
@@ -707,18 +751,7 @@
   </section>
   </div><!-- /#translateOnly -->
 
-  <!-- Advanced — the subtitle-engine debug overlay. Belongs with translation
-       (it inspects the caption/cuelist engine), so it lives in this tab. -->
-  <section>
-    <details class="customize" id="advFold">
-      <summary>Advanced <span class="hint">debug overlay</span></summary>
-      <div class="row" style="margin-top:7px;">
-        <label class="switch"><input type="checkbox" id="dbgHud" /><span class="slider"></span></label>
-        <label for="dbgHud">Debug overlay</label>
-        <span class="info" title="Shows the engine's internals on the video (mode, playhead, caption-file pipeline) — screenshot it when reporting a bug">i</span>
-      </div>
-    </details>
-  </section>
+  <!-- The debug switch lives on the gear page (Keys): one option did not earn a fold here (operator, 2026-12-04). -->
 
   <!-- This video — cache + SRT for this clip. Bottom of the Translate tab, and
        shown ONLY here (not global, not on the Style tab). -->
@@ -733,8 +766,8 @@
          pressed, and that button shows the price first (content/dub.js paintTransport). -->
     <div id="filmModeBox">
     <section>
-      <details class="customize" id="dubFold">
-        <summary>Film mode <span class="hint">a voice reads each subtitle on time · about $0.80 for a 2-hour film</span></summary>
+      <details class="customize" id="dubFold" name="subFolds">
+        <summary>Film mode <span class="hint">a voice reads the subtitles · about $0.80 per 2 h</span></summary>
       <div class="row" style="margin-top:9px;">
         <label class="switch"><input type="checkbox" id="dubEnabled" /><span class="slider"></span></label>
         <label for="dubEnabled">Speak the subtitles on time</label>
@@ -785,67 +818,69 @@
   </div>
 
   <div class="pane" data-pane="style" hidden>
-  <!-- Appearance -->
+  <!-- The Style tab: the preview stays in sight, and under it closed folds that open one at a time
+       (name="styleFolds"), so the tab never grows long (operator, 2026-12-04: Appearance and what sat
+       under it stayed open). Each closed fold says its current value. -->
   <section>
-    <details class="customize" id="lookFold">
-      <summary>Appearance <span class="hint" id="lookVal"></span></summary>
-      <div class="prevwrap" id="stylePrev"><span class="prevtext" id="stylePrevText">Subtitles look like this</span></div>
+    <div class="prevwrap" id="stylePrev"><span class="prevtext" id="stylePrevText"></span><span class="prevtext" id="stylePrevTr" dir="auto"></span></div>
+  </section>
+  <section>
+    <details class="customize" id="lookFold" name="styleFolds">
+      <summary>Look <span class="hint" id="lookVal"></span></summary>
       <div class="presets" id="presetRow"></div>
-      <div class="row" style="margin-top:10px; margin-bottom:2px;">
-        <span style="color:var(--muted);">Highlight</span>
-        <span class="hint">the karaoke color as words are spoken</span>
-      </div>
-      <div class="presets" id="hlRow"></div>
       <div class="row" style="margin-top:10px;">
         <span style="min-width:58px; color:var(--muted);">Size</span>
         <input type="range" id="sizeRange" min="12" max="50" step="1" style="flex:1;"
           title="Relative to the standard subtitle size — scales with the video, so it stays right in fullscreen" />
         <span class="sizeval" id="sizeVal"></span>
       </div>
-      <details class="customize">
-        <summary>Customize <span class="hint" id="customHint">font · color · background · outline</span></summary>
-        <div class="row">
-          <span style="min-width:58px; color:var(--muted);">Font</span>
-          <select id="styleFont" style="flex:1;"></select>
-        </div>
-        <div class="row" id="styleRtlFontRow" hidden>
-          <span style="min-width:58px; color:var(--muted);" id="styleRtlFontName">Persian</span>
-          <select id="styleRtlFont" style="flex:1;"></select>
-        </div>
-        <div class="row">
-          <span style="min-width:58px; color:var(--muted);">Text</span>
-          <input type="color" id="styleColor" value="#ffffff" title="Text color" />
-          <span style="color:var(--muted); margin-left:4px;">Edge</span>
-          <select id="styleEdge" style="flex:1;" title="Outline / shadow around the letters">
-            <option value="">The look's own</option>
-            <option value="shadow">Soft shadow</option>
-            <option value="outline">Outline</option>
-            <option value="none">None</option>
-          </select>
-        </div>
-        <div class="row">
-          <label class="switch"><input type="checkbox" id="styleBg" /><span class="slider"></span></label>
-          <label for="styleBg">Background</label>
-          <input type="color" id="styleBgColor" value="#080a0e" title="Background color" />
-          <input type="range" id="styleBgOpacity" min="0" max="100" step="1" style="flex:1;" title="Background opacity" />
-        </div>
-        <div class="row"><button class="resetstyle" id="styleReset">↺ Back to the look as designed</button></div>
-      </details>
-      <div class="row" style="margin-top:10px;">
-        <span style="min-width:58px; color:var(--muted);">Position</span>
-        <select id="position" style="flex:1;">
-          <option value="bottom">Bottom</option>
-          <option value="top">Top</option>
-          <option value="auto">Smart: moves out of the way by itself</option>
-          <option value="custom">Where I dragged them</option>
-        </select>
-        <span class="info" title="You can also drag each subtitle line on the video — original and translation can sit apart">i</span>
+    </details>
+  </section>
+  <section>
+    <details class="customize" id="hlFold" name="styleFolds">
+      <summary>Word highlight <span class="hint" id="hlVal"></span></summary>
+      <div class="row">
+        <label class="switch"><input type="checkbox" id="karaokeHl" /><span class="slider"></span></label>
+        <label for="karaokeHl">Highlight spoken words</label>
+      </div>
+      <div class="hint" style="margin-top:8px;">The color a word takes while it is spoken</div>
+      <div class="presets" id="hlRow"></div>
+    </details>
+  </section>
+  <section>
+    <details class="customize" id="customFold" name="styleFolds">
+      <summary>Customize <span class="hint" id="customHint">font · color · background · outline</span></summary>
+      <div class="row">
+        <span style="min-width:58px; color:var(--muted);">Font</span>
+        <select id="styleFont" style="flex:1;"></select>
+      </div>
+      <div class="row" id="styleRtlFontRow" hidden>
+        <span style="min-width:58px; color:var(--muted);" id="styleRtlFontName">Persian</span>
+        <select id="styleRtlFont" style="flex:1;"></select>
       </div>
       <div class="row">
-        <label class="switch"><input type="checkbox" id="hideNative" /><span class="slider"></span></label>
-        <label for="hideNative">Hide the site's own captions</label>
-        <span class="info" title="Prevents doubled subtitles when the site shows its own">i</span>
+        <span style="min-width:58px; color:var(--muted);">Text</span>
+        <input type="color" id="styleColor" value="#ffffff" title="Text color" />
+        <span style="color:var(--muted); margin-left:4px;">Edge</span>
+        <select id="styleEdge" style="flex:1;" title="Outline / shadow around the letters">
+          <option value="">The look's own</option>
+          <option value="shadow">Soft shadow</option>
+          <option value="outline">Outline</option>
+          <option value="none">None</option>
+        </select>
       </div>
+      <div class="row">
+        <label class="switch"><input type="checkbox" id="styleBg" /><span class="slider"></span></label>
+        <label for="styleBg">Background</label>
+        <input type="color" id="styleBgColor" value="#080a0e" title="Background color" />
+        <input type="range" id="styleBgOpacity" min="0" max="100" step="1" style="flex:1;" title="Background opacity" />
+      </div>
+      <div class="row"><button class="resetstyle" id="styleReset">↺ Back to the look as designed</button></div>
+    </details>
+  </section>
+  <section>
+    <details class="customize" id="linesFold" name="styleFolds">
+      <summary>Lines <span class="hint" id="linesVal"></span></summary>
       <div class="row">
         <label class="switch"><input type="checkbox" id="showOriginal" /><span class="slider"></span></label>
         <label for="showOriginal">Also show the original line</label>
@@ -857,10 +892,11 @@
           <button type="button" class="segopt" data-big="tr"><b><span id="bigTrName">Translation</span> big</b><small>follow the story, spoken line small</small></button>
         </div>
       </div>
-      <div class="row">
-        <label class="switch"><input type="checkbox" id="karaokeHl" /><span class="slider"></span></label>
-        <label for="karaokeHl">Highlight spoken words</label>
-      </div>
+    </details>
+  </section>
+  <section data-extra="board">
+    <details class="customize" id="boardFold" name="styleFolds">
+      <summary>Story board <span class="hint">beside the video · tips</span></summary>
       <div class="row" data-extra="board">
         <label class="switch"><input type="checkbox" id="storyBoard" /><span class="slider"></span></label>
         <label for="storyBoard" title="Every chunk with its translation beside the video (YouTube's side column, a drawer on other players), tips on ﹖, karaoke, repeat and slower listening">Story board beside the video</label>
@@ -886,8 +922,23 @@
 
   <!-- Timing -->
   <section>
-    <details class="customize" id="timeFold">
-      <summary>Subtitle timing <span class="hint" id="timeVal"></span></summary>
+    <details class="customize" id="timeFold" name="styleFolds">
+      <summary>Position &amp; timing <span class="hint" id="timeVal"></span></summary>
+      <div class="row" style="margin-top:8px;">
+        <span style="min-width:58px; color:var(--muted);">Position</span>
+        <select id="position" style="flex:1;">
+          <option value="bottom">Bottom</option>
+          <option value="top">Top</option>
+          <option value="auto">Smart: moves out of the way by itself</option>
+          <option value="custom">Where I dragged them</option>
+        </select>
+      </div>
+      <div class="hint" style="margin:4px 0 0 67px;">Or drag a line on the video: each line can sit where you put it.</div>
+      <div class="row">
+        <label class="switch"><input type="checkbox" id="hideNative" /><span class="slider"></span></label>
+        <label for="hideNative">Hide the site's own captions</label>
+        <span class="info" title="Prevents doubled subtitles when the site shows its own">i</span>
+      </div>
       <div class="syncdock">
         <div class="synclbls"><span>Earlier</span><span>Later</span></div>
         <div class="syncrow">
@@ -1049,6 +1100,13 @@
       </div>
     </details>
   </section>
+  <section>
+    <div class="row" style="margin-top:0;">
+      <label class="switch"><input type="checkbox" id="dbgHud" /><span class="slider"></span></label>
+      <label for="dbgHud">Debug overlay</label>
+      <span class="info" title="For reporting a problem: shows the engine's internals on the video (mode, playhead, caption-file pipeline) and Live's counters in this window. Take a screenshot of it.">i</span>
+    </div>
+  </section>
   </div>
 
   <!-- Usage + Library — one compact bottom bar -->
@@ -1114,6 +1172,7 @@
     <pre id="memArt" class="memart"></pre>
     <div id="memName" class="memname"></div>
     <div id="memDed" class="memded"></div>
+    <div class="memverse"><p id="memVerse" dir="rtl" lang="fa"></p><p id="memVerseEn"></p></div>
     <div class="memhint">Click anywhere to return</div>
   </div>
 

@@ -131,7 +131,7 @@
   async function settings() {
     const s = await chrome.storage.local.get(["translationProvider", "claudeModel", "targets", "cliBridgeOk"]);
     const provider = s.translationProvider === "claude" || s.translationProvider === "claude-cli" ? s.translationProvider : "openai";
-    return { provider, model: provider === "openai" ? "gpt-4o-mini" : String(s.claudeModel || "claude-sonnet-5-5"), target: (Array.isArray(s.targets) && s.targets[0]) || "en" };
+    return { provider, model: provider === "openai" ? "gpt-6-luna" : String(s.claudeModel || "claude-sonnet-5-5"), target: (Array.isArray(s.targets) && s.targets[0]) || "en" };
   }
 
   // What writing it costs, said before it starts.

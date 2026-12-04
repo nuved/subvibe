@@ -10,7 +10,7 @@ const S = globalThis.SV_SITES;
 
 test("the guide has three steps: language, keys, open a video", () => {
   assert.ok(html.includes('href="styles/tokens.css"') && html.includes('href="styles/components.css"'));
-  for (const id of ["step1", "step2", "step3", "langGrid", "langSearch", "next1", "next2", "skip2", "summary", "siteList", "tryYoutube", "doneBtn"])
+  for (const id of ["step1", "step2", "step3", "langGrid", "langSearch", "next1", "next2", "otherEngine", "noKeyNote", "summary", "siteList", "tryYoutube", "doneBtn"])
     assert.ok(html.includes(`id="${id}"`), `#${id} missing`);
   for (const p of ["openai", "claude", "gemini"]) assert.ok(html.includes(`data-provider="${p}"`), p + " key card");
   assert.ok(html.indexOf('src="shared/langs.js"') < html.indexOf('src="welcome.js"') && html.indexOf('src="shared/sites.js"') < html.indexOf('src="welcome.js"'));
@@ -52,4 +52,23 @@ test("the site list covers every site the manifest runs the overlay on, and noth
   const host = (h) => S.ALL.filter(([, re]) => re.test(h)).map(([n]) => n);
   assert.deepEqual(host("www.youtube.com"), ["YouTube"]);
   assert.deepEqual(host("notyoutube.com.evil.org"), []);
+});
+
+test("step 1 shows a sample line for every language it offers up front, and starts on the browser's language", () => {
+  const popular = JSON.parse(js.match(/const POPULAR = (\[[^\]]+\])/)[1]);
+  const demo = js.slice(js.indexOf("const DEMO = {"), js.indexOf("function renderDemo"));
+  for (const code of popular) assert.match(demo, new RegExp("\\b" + code + ': "'), code + " has a sample line");
+  assert.match(html, /id="demoOrig"/); assert.match(html, /id="demoTr" dir="auto"/);
+  assert.match(js, /else chosen = browserLang\(\)/, "a stored language wins over the browser's");
+  assert.doesNotMatch(html, /on every video/, "the language is what captions are translated into, not a promise that every video has them");
+});
+
+test("the keys step sorts keys by what they do, shows one translation engine, and has one way forward", () => {
+  const step2 = html.slice(html.indexOf('id="step2"'), html.indexOf('id="step3"'));
+  assert.ok(step2.indexOf("To read") < step2.indexOf('data-provider="openai"') && step2.indexOf('data-provider="gemini"') > step2.indexOf("To listen"));
+  const fold = step2.slice(step2.indexOf("<details"), step2.indexOf("</details>"));
+  assert.match(fold, /data-provider="claude"/); assert.doesNotMatch(fold, /data-provider="(openai|gemini)"/);
+  assert.equal((step2.match(/class="btn-primary"/g) || []).length, 1); assert.doesNotMatch(step2, /id="skip2"/);
+  assert.match(js, /if \(s\.anthropicKey\) \$\("otherEngine"\)\.open = true/, "a saved Anthropic key is shown");
+  for (const p of ["openai", "claude", "gemini"]) assert.match(js, new RegExp(p + ": \\{[^}]*how: \"Get a key opens"), p + " tells a first-timer what to do");
 });

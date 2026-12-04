@@ -12,7 +12,7 @@ const LIVE_ALIAS = window.SV_LIVE_ALIAS || {};
 // Coerce a code to one Gemini's live model accepts, or null if it can't voice it.
 const normLiveCode = (code) => (LIVE_CODES.has(code) ? code : (LIVE_CODES.has(LIVE_ALIAS[code]) ? LIVE_ALIAS[code] : null));
 
-const DEFAULTS = { liveBrief: true, enabled: true, translateOn: true, targets: ["en"], showOriginal: true, bigLine: "orig", hideNative: true, karaokeHl: true, karaokeStyle: "classic", storyBoard: true, tipsAhead: "", learnLang: "", apiKey: "", translationProvider: "openai", claudeModel: "claude-sonnet-5-5", anthropicKey: "", cliBridgeOk: false, cliBridgeInfo: "", keepNames: true, keepTerms: "", position: "auto", size: "md", stylePreset: "classic", styleCustom: {}, syncOffset: 0, dubEnabled: false, ttsProvider: "openai", geminiKey: "", tmdbKey: "", shotDelay: 0, dubVoice: "marin", dubGeminiVoice: "Kore", dubMultiVoice: false, dubDuckLevel: 0.12, dubPace: 1, liveModel: "gemini-4-live-translate", liveSync: "auto", audioDeviceId: "", liveTarget: "", debugHud: false, uiTheme: "light" };
+const DEFAULTS = { liveBrief: true, liveText: true, enabled: true, translateOn: true, targets: ["en"], showOriginal: true, bigLine: window.SV_EDITION && !SV_EDITION.has("learn") ? "tr" : "orig", hideNative: true, karaokeHl: true, karaokeStyle: "classic", storyBoard: true, tipsAhead: "", learnLang: "", apiKey: "", translationProvider: "openai", claudeModel: "claude-sonnet-5-5", anthropicKey: "", cliBridgeOk: false, cliBridgeInfo: "", keepNames: true, keepTerms: "", position: "auto", size: "md", stylePreset: "classic", styleCustom: {}, syncOffset: 0, dubEnabled: false, ttsProvider: "openai", geminiKey: "", tmdbKey: "", shotDelay: 0, dubVoice: "marin", dubGeminiVoice: "Kore", dubMultiVoice: false, dubDuckLevel: 0.12, dubPace: 1, liveModel: "gemini-4-live-translate", liveSync: "auto", audioDeviceId: "", liveTarget: "", debugHud: false, uiTheme: "light" };
 const el = (id) => document.getElementById(id);
 // The store package offers none of the extras (shared/edition.js): html.ed-store hides every
 // [data-extra] element, and the few places below that would switch one on ask ED first.
@@ -65,8 +65,15 @@ function persist(obj) { chrome.storage.local.set(obj); showSaved(); }
 
 // Save per-clip setting(s) when a video is open, else to the global defaults.
 // Keeps local `state` in step so "Save as default" reads accurate values.
-function saveSetting(obj) {
-  Object.assign(state, obj);
+// The language is the person's, not the video's. Saved per video it went back to the first
+// choice on the next video, which read as "my change did not stick" (operator, 2026-12-04).
+const EVERYWHERE = ["targets", "liveTarget", "liveTargetPicked"];
+function saveSetting(all) {
+  Object.assign(state, all);
+  const obj = {}, everywhere = {};
+  for (const k of Object.keys(all)) (EVERYWHERE.includes(k) ? everywhere : obj)[k] = all[k];
+  if (Object.keys(everywhere).length) chrome.storage.local.set(everywhere);
+  if (!Object.keys(obj).length) { showSaved(); return; }
   if (clipBase) {
     clipOverrides[clipBase] = { ...(clipOverrides[clipBase] || {}), ...obj };
     chrome.storage.local.set({ clipOverrides });
@@ -86,7 +93,7 @@ function renderChips() {
     chip.className = "chip" + (i === 0 ? " primary" : "");
     chip.innerHTML = `<span class="fl">${flag}</span><span>${name}</span>` + (i === 0 ? '<span class="star">★</span>' : "");
     const x = document.createElement("button"); x.textContent = "×"; x.title = "Remove";
-    x.onclick = () => { state.targets = state.targets.filter((c) => c !== code); saveSetting({ targets: state.targets }); renderChips(); };
+    x.onclick = () => { state.targets = state.targets.filter((c) => c !== code); saveSetting({ targets: state.targets }); renderChips(); followSubtitleLang(); };
     chip.appendChild(x); box.appendChild(chip);
   });
   if (el("modeTransSub")) renderMode(); // the mode buttons name the primary language
@@ -111,6 +118,7 @@ function renderMenu() {
 function addLang(code) {
   if (!state.targets.includes(code)) state.targets.push(code);
   saveSetting({ targets: state.targets });
+  followSubtitleLang();
   el("langSearch").value = ""; menuActive = -1; renderChips();
   el("langMenu").classList.remove("show"); el("langSearch").focus();
 }
@@ -172,30 +180,35 @@ function refreshKeysSummary() {
   if (anyEmpty || anyFailed) el("keysDetails").open = true;
 }
 
-// ── Folded config remembers how you left it ─────────────────────────────────
-// The panel always reopens the way the user arranged it. Keys auto-open-on-attention
-// (hydrateKeys/refreshKeysSummary) still wins: it sets .open AFTER this runs, and that
-// programmatic toggle is saved too, which is fine — after fixing the key the user closes
-// it once.
-const FOLD_IDS = ["keysDetails", "voiceFold", "transFold", "lookFold", "timeFold"];
-async function initFolds() {
-  const { uiFold } = await chrome.storage.local.get("uiFold");
-  const st = uiFold || {};
-  for (const id of FOLD_IDS) {
-    const d = el(id);
-    if (!d) continue;
-    if (typeof st[id] === "boolean") d.open = st[id];
+// ── Folds start the way the page is written, every time ─────────────────────
+// A fold used to reopen the way it was left, so one opened once stayed open for ever and the popup grew
+// long and confusing (operator, 2026-12-04). Now each visit starts tidy: the folds are closed, except the
+// keys on the Keys tab, which are that tab's own content. Within a tab
+// the folds are an accordion (name="…" in popup.html) and they move smoothly (details.customize there).
+// "settled" marks a fold that has finished opening, so a menu inside it is no longer clipped.
+function initFolds() {
+  chrome.storage.local.remove("uiFold"); // the old memory
+  for (const d of document.querySelectorAll("details.customize")) {
+    let t = 0;
+    if (d.open) d.classList.add("settled");
     d.addEventListener("toggle", () => {
-      const cur = {};
-      for (const i of FOLD_IDS) { const x = el(i); if (x) cur[i] = x.open; }
-      chrome.storage.local.set({ uiFold: cur });
+      clearTimeout(t); d.classList.remove("settled");
+      if (d.open) t = setTimeout(() => d.classList.add("settled"), 460);
     });
+  }
+  // Live settings sits above the tabs, outside their accordions: it closes the fold that was open below,
+  // and opening one below closes it, so one fold is open at a time on the whole page. A fold inside a
+  // fold (Voice in Film mode) is left alone.
+  const live = el("liveSettingsFold"), below = [...document.querySelectorAll("details.customize[name]")];
+  if (live) {
+    live.addEventListener("toggle", () => { if (live.open) below.forEach((d) => { d.open = false; }); });
+    below.forEach((d) => d.addEventListener("toggle", () => { if (d.open) live.open = false; }));
   }
 }
 
 // ── tabs: Subtitles / Style / Learn, plus Keys (opened only via the header gear).
 // Header, scope bar and the This-video strip stay visible above whichever tab is
-// open; the choice persists like uiFold.
+// open; the chosen tab is remembered (uiTab).
 const TABS = ["translate", "style", "learn", "keys"]; // keys reachable via gear only
 function selectTab(name) {
   if (!TABS.includes(name)) name = "translate"; // heals stored "dub" (old default) or any unknown/absent value
@@ -258,11 +271,13 @@ function updateFoldSummaries() {
   txt("voiceVal", sel(gem ? "dubGeminiVoice" : "dubVoice") || sel("ttsProvider"));
   txt("transVal", [el("keepNames").checked ? "keep names" : "",
                    el("keepTerms").value.trim() ? "glossary" : ""].filter(Boolean).join(" · ") || "defaults");
-  txt("lookVal", [sizePct(+el("sizeRange").value),
-                  el("showOriginal").checked ? "dual" : "translation only",
-                  el("karaokeHl").checked ? "karaoke" : "",
-                  el("hideNative").checked ? "no doubles" : ""].filter(Boolean).join(" · "));
-  txt("timeVal", fmtSync(parseFloat(el("syncInput").value) || 0));
+  const lang = (state && state.targets && langMeta(state.targets[0])[1]) || "translation";
+  txt("lookVal", [(PRESETS[state.stylePreset] || PRESETS.classic).label, sizePct(+el("sizeRange").value)].join(" · "));
+  txt("hlVal", el("karaokeHl").checked ? ((HL_STYLES[state.karaokeStyle || "classic"] || {}).label || "on") : "off");
+  txt("linesVal", el("showOriginal").checked ? "both lines · " + (state.bigLine === "tr" ? lang : "spoken line") + " big" : lang + " only");
+  const posTxt = { bottom: "bottom", top: "top", auto: "smart", custom: "dragged" }[el("position").value] || "";
+  const off = parseFloat(el("syncInput").value) || 0;
+  txt("timeVal", [posTxt, off ? fmtSync(off) : ""].filter(Boolean).join(" · "));
 }
 
 let keyVerifyFailed = false;
@@ -430,7 +445,7 @@ el("verifyTmdb").addEventListener("click", async () => {
 
 // ── Translation + TTS engine selects: options disabled/labeled by key availability ──
 // Base labels are constants so rebuilding never accumulates " — add key" suffixes.
-const TRANSLATION_OPTIONS = [["openai", "OpenAI GPT-4o-mini"], ["claude", "Claude (API key)"], ["claude-cli", "Claude Code (your subscription)"]].filter(([v]) => v !== "claude-cli" || ED.has("bridge"));
+const TRANSLATION_OPTIONS = [["openai", "OpenAI GPT-6 Luna"], ["claude", "Claude (API key)"], ["claude-cli", "Claude Code (your subscription)"]].filter(([v]) => v !== "claude-cli" || ED.has("bridge"));
 const TTS_OPTIONS = [["openai", "OpenAI gpt-4o-mini-tts"], ["gemini", "Gemini Flash TTS (native Persian voices)"]];
 // Which stored key (input id) each engine option requires, and the two display
 // names used in the missing-key warning ("<engine> selected but no <provider> key…").
@@ -456,7 +471,7 @@ function rebuildEngineSelect(selectEl, baseOptions, warnEl) {
   if (!stillHasKey) {
     warnEl.textContent = current === "claude-cli"
       ? "Claude Code selected but the bridge isn't connected — install it under Keys and press Test."
-      : `${ENGINE_NAME[current]} selected but no ${ENGINE_KEY_LABEL[current]} key — falls back to errors until you add one.`;
+      : `${ENGINE_NAME[current]} is selected, but no ${ENGINE_KEY_LABEL[current]} key is saved. Add it under Keys or pick another.`;
     warnEl.hidden = false;
   } else {
     warnEl.hidden = true;
@@ -465,6 +480,36 @@ function rebuildEngineSelect(selectEl, baseOptions, warnEl) {
 function updateProviderAvailability() {
   rebuildEngineSelect(el("translationProvider"), TRANSLATION_OPTIONS, el("translationProviderWarn"));
   rebuildEngineSelect(el("ttsProvider"), TTS_OPTIONS, el("ttsProviderWarn"));
+  // No translation key at all: the engine picker has nothing to pick, so it gives way to one
+  // line and the way to a key.
+  const anyKey = TRANSLATION_OPTIONS.some(([v]) => el(ENGINE_KEY[v]).value.trim());
+  el("translationProvider").closest(".row").hidden = !anyKey;
+  if (!anyKey) {
+    const w = el("translationProviderWarn"), a = document.createElement("a");
+    // With a Google key the person does get their language, from Live: say that, not "not translating".
+    const google = !!((typeof state !== "undefined" && state && state.geminiKey) || (el("geminiKey") && el("geminiKey").value.trim()));
+    const lang = (typeof state !== "undefined" && state && state.targets && langMeta(state.targets[0])[1]) || "your language";
+    w.textContent = (google ? "Live Translate, above, gives you " + lang + " with your Google key. Subtitles without Live need" : "Not translating yet: that needs")
+      + " a key from OpenAI or Anthropic" + (ED.has("bridge") ? ", or Claude Code. " : ". ");
+    a.href = "#"; a.textContent = "Add a key →";
+    a.addEventListener("click", (e) => { e.preventDefault(); selectTab("keys"); chrome.storage.local.set({ uiTab: "keys" }); });
+    w.append(a); w.hidden = false;
+  }
+  if (el("modeTransSub") && state) renderMode(); // the mode line says whether a key is there
+}
+// What a running Live session is doing, in words; the counters go on the small line under it.
+// What the video is spoken in, by the browser's own detector on the words Google heard.
+var liveHeardLang = "", liveStoppedFor = "";
+const langBase = (c) => { const b = String(c || "").toLowerCase().split("-")[0]; return ({ iw: "he", tl: "fil", nb: "no", jw: "jv" })[b] || b; };
+function liveSentence(s) {
+  const lang = langMeta(liveTargetCode())[1] || "your language";
+  const loud = typeof s.loudSecs === "number" ? s.loudSecs : s.voiceSecs; // voice that can be heard: Google also sends silence
+  if (s.upSecs < 1 && s.secs >= 4) return "No sound is reaching SubVibe from this tab. Is the video playing?";
+  if (liveHeardLang && liveHeardLang === langBase(liveTargetCode()) && loud < 2)
+    return "This video is already in " + lang + ", so there is nothing to translate. Pick the language you want to hear, above.";
+  if (loud > 0) return "Speaking " + lang + "." + (s.lagMs ? " The voice runs " + (s.lagMs / 1000).toFixed(1) + " s behind." : "");
+  if (s.heard > 0 && s.secs >= 10) return "Google hears the video but has said nothing in " + lang + ". If the video is already in " + lang + ", pick another language above.";
+  return "Listening. The " + lang + " voice starts a few seconds in.";
 }
 el("translationProvider").addEventListener("change", () => {
   setTimeout(renderMode, 0); // the mode hint names who pays
@@ -473,17 +518,14 @@ el("translationProvider").addEventListener("change", () => {
   updateClaudeModelUI();
 });
 
-// ── Claude model picker: always visible; dim+inert unless the engine is Claude ──
+// ── Claude model picker: shown only while Claude is the engine ──
 // Ids saved before the 5.5 picker light their family's newest button (background.js upgrades them the same way).
 const CLAUDE_MODEL_UPGRADES = { "claude-sonnet-5": "claude-sonnet-5-5", "claude-haiku-4-5": "claude-haiku-5-5", "claude-opus-5": "claude-opus-5-5", "claude-fable-5-1": "claude-fable-5-2" };
 const claudeModelNow = () => CLAUDE_MODEL_UPGRADES[state.claudeModel] || state.claudeModel || "claude-sonnet-5-5";
 function updateClaudeModelUI() {
   const isClaude = el("translationProvider").value === "claude" || el("translationProvider").value === "claude-cli";
   const row = el("claudeModelRow");
-  row.classList.toggle("dim", !isClaude);
-  // `inert` (not pointer-events): keyboard focus must not reach a dimmed
-  // control — a prior review caught Tab+Enter activating a pointer-blocked one.
-  if (isClaude) row.removeAttribute("inert"); else row.setAttribute("inert", "");
+  row.hidden = !isClaude; // four greyed-out buttons told an OpenAI user nothing
   for (const b of row.querySelectorAll(".segopt")) b.classList.toggle("on", b.dataset.model === claudeModelNow());
 }
 for (const b of document.querySelectorAll("#claudeModelRow .segopt")) {
@@ -515,6 +557,7 @@ el("ttsProvider").addEventListener("change", () => {
 function currentMode() { return !state.enabled ? "off" : (state.translateOn === false ? "original" : "translate"); }
 function renderMode() {
   const mode = currentMode();
+  renderStylePreview(); // the mode and the language decide which lines the preview shows
   [...el("subMode").children].forEach((b) => b.classList.toggle("on", b.dataset.mode === mode));
   el("translateOnly").hidden = mode === "off"; // Original still translates for the board, so its language stays pickable
   // Name the language and who pays, so "Original" can't be mistaken for "translated" (operator 2026-11-13).
@@ -529,6 +572,7 @@ function renderMode() {
     : mode === "original" ? (state.storyBoard === false
         ? "The video shows only the spoken line, and nothing is translated. Pick Translate to see " + lang + " on the video."
         : "The video shows only the spoken line. " + lang + " appears only on the story board beside the video, paid by " + payer + ". Pick Translate to see it on the video.")
+    : !(el(ENGINE_KEY[prov]) && el(ENGINE_KEY[prov]).value.trim()) ? "" // the line under the engine says it, once
     : "Each line is shown in " + lang + " on the video, paid by " + payer + ".";
 }
 function setMode(mode) {
@@ -538,7 +582,7 @@ function setMode(mode) {
   renderMode();
 }
 [...el("subMode").children].forEach((b) => b.addEventListener("click", () => setMode(b.dataset.mode)));
-el("showOriginal").addEventListener("change", () => { saveSetting({ showOriginal: el("showOriginal").checked }); renderBigLine(); });
+el("showOriginal").addEventListener("change", () => { saveSetting({ showOriginal: el("showOriginal").checked }); renderBigLine(); renderStylePreview(); });
 // Bigger line: with both lines on, which one is the main (big) line.
 function renderBigLine(lang) {
   const row = el("bigLineRow"); if (!row) return;
@@ -548,14 +592,15 @@ function renderBigLine(lang) {
   [...row.querySelectorAll(".segopt")].forEach((b) => b.classList.toggle("on", b.dataset.big === (state.bigLine === "tr" ? "tr" : "orig")));
 }
 document.querySelectorAll("#bigLineRow .segopt").forEach((b) => b.addEventListener("click", () => {
-  state.bigLine = b.dataset.big; persist({ bigLine: state.bigLine }); renderBigLine();
+  state.bigLine = b.dataset.big; persist({ bigLine: state.bigLine }); renderBigLine(); renderStylePreview();
 }));
 el("hideNative").addEventListener("change", () => persist({ hideNative: el("hideNative").checked }));
-el("karaokeHl").addEventListener("change", () => persist({ karaokeHl: el("karaokeHl").checked }));
+el("karaokeHl").addEventListener("change", () => { state.karaokeHl = el("karaokeHl").checked; persist({ karaokeHl: state.karaokeHl }); renderStylePreview(); });
 el("storyBoard").addEventListener("change", () => { state.storyBoard = el("storyBoard").checked; persist({ storyBoard: state.storyBoard }); renderMode(); });
 el("communityTips").addEventListener("change", () => { const on = el("communityTips").checked; persist({ communityTips: on }); if (on) chrome.storage.local.get("communityToken").then((r) => { if (!r.communityToken) send({ type: "COMMUNITY_CHECK" }); }); }); // yes → the one-time human check, unless already passed
 // Sync applies to a running session at once: the capture page hears LIVE_SYNC directly.
 el("liveBrief").addEventListener("change", () => persist({ liveBrief: el("liveBrief").checked }));
+el("liveText").addEventListener("change", () => persist({ liveText: el("liveText").checked }));
 // The note Live gave the interpreter for this session, word for word (background liveNote); "" hides it.
 function liveNoteShow(text) { el("liveNote").hidden = !text; el("liveNoteText").textContent = text || ""; }
 el("liveSync").addEventListener("change", () => { const sync = el("liveSync").value; state.liveSync = sync; persist({ liveSync: sync }); chrome.runtime.sendMessage({ type: "LIVE_SYNC", sync }).catch(() => {}); });
@@ -583,6 +628,7 @@ let sizeT;
 el("sizeRange").addEventListener("input", () => {
   const v = +el("sizeRange").value;
   el("sizeVal").textContent = sizePct(v);
+  renderStylePreview();
   clearTimeout(sizeT);
   sizeT = setTimeout(() => saveSetting({ size: v / 1000 }), 120); // live via the storage watcher
 });
@@ -754,6 +800,54 @@ function paintStyled(elm, r) {
   elm.style.boxSizing = r.banner ? "border-box" : "";
   elm.style.textAlign = r.banner ? "center" : "";
 }
+// The preview is the video in small: the spoken line and the reader's own line, in their
+// language and its font, the big one big, one word in the highlight colour. It was one
+// English sentence ("Subtitles look like this"), which showed neither the second line nor
+// a Persian font nor which line is the big one (operator, 2026-12-04: "not helpful").
+// The same ten sentences as the setup guide (welcome.js DEMO).
+const PREV_LINES = {
+  en: "I'll explain everything tomorrow.", de: "Ich erkläre dir morgen alles.", es: "Mañana te lo explico todo.",
+  fr: "Je t'expliquerai tout demain.", ru: "Завтра я всё объясню.", uk: "Завтра я все поясню.",
+  tr: "Yarın sana her şeyi anlatacağım.", ar: "سأشرح لك كل شيء غدًا.", fa: "فردا همه‌چیز را برایت توضیح می‌دهم.",
+  hi: "मैं कल तुम्हें सब कुछ समझा दूँगा।",
+};
+function renderStylePreview() {
+  const o = el("stylePrevText"), t = el("stylePrevTr");
+  if (!o || !t) return;
+  try {
+    const r = resolveStyle(state), c = state.styleCustom || {};
+    const my = String((state.targets && state.targets[0]) || "en").split("-")[0];
+    const mode = currentMode(), mine = PREV_LINES[my] || "";
+    const showTr = mode !== "original" && !!mine;
+    const showOrig = mode === "original" || state.showOriginal !== false || !showTr;
+    const base = Math.max(11, Math.min(21, 15 * (+el("sizeRange").value || 30) / 30));
+    const trBig = state.bigLine === "tr" || !showOrig;
+    const dress = (elm, big) => {
+      paintStyled(elm, r);
+      elm.style.fontSize = (big ? base : base * 0.78).toFixed(1) + "px";
+      elm.style.opacity = big ? "1" : "0.9";
+      if (!big) elm.style.fontWeight = String(Math.max(400, (parseInt(r.vars["--cs-weight"], 10) || 600) - 100));
+    };
+    o.hidden = !showOrig; t.hidden = !showTr;
+    if (showOrig) {
+      const words = PREV_LINES[my === "en" ? "de" : "en"].split(" "); // the video speaks another language than the reader's
+      o.textContent = "";
+      const h = HL_STYLES[state.karaokeStyle || "classic"];
+      words.forEach((w, i) => {
+        const sp = document.createElement("span");
+        sp.textContent = w + (i < words.length - 1 ? " " : "");
+        if (i === 1 && h && state.karaokeHl !== false) sp.style.cssText = r.lightBg && h.cssLight ? h.cssLight : h.css; // the word being spoken
+        o.appendChild(sp);
+      });
+      dress(o, !showTr || !trBig);
+    }
+    if (showTr) {
+      t.textContent = mine;
+      dress(t, trBig);
+      if (RTL_LANGS.includes(my)) { const f = (window.SV_RTL_FONTS || {})[c.rtlFont] || (window.SV_RTL_FONTS || {}).vazirmatn; if (f) t.style.fontFamily = f.css; }
+    }
+  } catch (e) { o.hidden = false; o.textContent = "Subtitles look like this"; t.hidden = true; }
+}
 function buildPresetRow() {
   const row = el("presetRow");
   row.innerHTML = "";
@@ -849,7 +943,7 @@ function updateStyleUI() {
   // Say plainly that Customize changes sit ON TOP of the chosen look.
   const nTweaks = Object.keys(c).length, lookName = (PRESETS[state.stylePreset] || PRESETS.classic).label;
   el("customHint").textContent = nTweaks ? lookName + " + your " + nTweaks + " change" + (nTweaks > 1 ? "s" : "") : "change " + lookName + "'s font, color, box, outline";
-  paintStyled(el("stylePrevText"), r);
+  renderStylePreview();
   el("styleFont").value = c.font && FONT_STACKS[c.font] ? c.font : "";
   // A right-to-left translation gets its own font row: the Latin fonts above have no Persian letters.
   const rtlTg = (state.targets || []).find((t) => RTL_LANGS.includes(String(t).split("-")[0]));
@@ -900,8 +994,20 @@ function liveDisableNoOffscreen() {
   el("livePerm").textContent = "Live Translate needs Chrome — Firefox has no offscreen audio API. Subtitles still work in the Translate tab.";
   const s = el("liveStatus"); s.textContent = ""; s.className = "hint";
 }
+// The button says what the person gets, in their language: a voice. "Start Live Translate" read as one more
+// kind of subtitles (operator, 2026-12-04: "translation is not a good word for voice"). The feature keeps its
+// name, Live Translate, in the line under the button, in the guide and in the store title.
+const liveLangName = () => (state && langMeta(liveTargetCode())[1]) || "your language"; // liveUI can run before the settings are read
+const liveIdleLabel = () => "▶ Hear it in " + liveLangName();
+function liveWordingRefresh() { // after the language changes while nothing runs
+  if (liveNoOffscreen) return; // Firefox: the button and the line say why Live is off
+  const b = el("liveBtn");
+  if (b && !b.classList.contains("live-on") && !b.classList.contains("live-elsewhere")) b.textContent = liveIdleLabel();
+  updateLivePerm();
+}
 function liveUI(running, statusText, isErr) {
   liveRunning = !!running;
+  if (el("livePerm")) el("livePerm").hidden = liveRunning; // the reassurance is for before the press
   const b = el("liveBtn");
   b.classList.toggle("live-on", liveRunning);
   b.setAttribute("aria-pressed", liveRunning ? "true" : "false");
@@ -911,17 +1017,18 @@ function liveUI(running, statusText, isErr) {
     // ring mid-fill. Constant markup, XSS-safe. Clicking anywhere stops.
     const wasOn = b.querySelector(".livelbl");
     if (!wasOn) {
-      b.innerHTML = '<span class="livedot" aria-hidden="true"></span><span class="livelbl">Live Translating Audio…</span>' +
+      b.innerHTML = '<span class="livedot" aria-hidden="true"></span><span class="livelbl"></span>' +
         '<span class="livegrow"></span>' +
         '<span class="liveidle" id="liveIdle" hidden title="Nothing to translate — auto-stops at 5:00 idle">' +
         '<svg class="idlering" viewBox="0 0 24 24" aria-hidden="true"><circle class="idlering-bg" cx="12" cy="12" r="9"/><circle class="idlering-fg" cx="12" cy="12" r="9"/></svg>' +
         '<span class="idletxt"></span></span>' +
         '<span class="livestop">✕ Stop</span>';
-      b.title = "Stop live translation";
+      b.querySelector(".livelbl").textContent = "Live voice in " + liveLangName(); // the line under it says what it is doing right now ("Speaking Persian. …")
+      b.title = ""; // the button says Stop: a tooltip over the lines under it only got in the way
     }
   } else {
     b.classList.remove("live-elsewhere");
-    b.textContent = "▶ Start Live Translate";
+    b.textContent = liveIdleLabel();
     b.title = "";
   }
   if (statusText != null) {
@@ -937,9 +1044,8 @@ function updateLiveIdle(idleSecs) {
   const wrap = el("liveIdle");
   if (!wrap) return;
   const MAX = 300; // 5 minutes, matches LV_IDLE_MS in offscreen-live.js
-  wrap.hidden = false; // always visible while THIS tab's session runs — empty ring
-                       // + "5:00" while audio flows, fills + counts down when idle.
   idleSecs = Math.max(0, idleSecs || 0);
+  wrap.hidden = idleSecs < 30; // a countdown only once there has been nothing to translate for a while: a standing "5:00" explained nothing
   const remain = Math.max(0, MAX - idleSecs);
   wrap.querySelector(".idletxt").textContent = Math.floor(remain / 60) + ":" + String(remain % 60).padStart(2, "0");
   const fg = wrap.querySelector(".idlering-fg");
@@ -964,8 +1070,8 @@ function updateLivePerm() {
   const p = el("livePerm");
   if (!p) return;
   p.textContent = state.audioDeviceId
-    ? "🎙 Using a selected input device — microphone access required."
-    : "🔒 Capturing this tab's audio safely — no microphone access required.";
+    ? "🎙 Live Translate speaks " + liveLangName() + " for the selected input. Microphone access required."
+    : "🔒 Live Translate speaks " + liveLangName() + " over the video. No microphone needed.";
 }
 async function livePopulateDevices() {
   const sel = el("liveDevice");
@@ -984,6 +1090,35 @@ el("liveDevice").addEventListener("change", () => { state.audioDeviceId = el("li
 //    separate from `targets` so you can clear "Translate to" — styling the
 //    original captions for free — while Live still speaks your chosen language.
 function liveTargetCode() { return state.liveTarget || (state.targets && state.targets[0]) || "en"; }
+// One language. The Live voice speaks the first subtitle language and picking a language
+// next to the Live button changes the subtitles too. It was two settings, the voice one
+// inside a closed fold and frozen at the first choice: a setup left on English gave a Live
+// that "translated" English into English, which Google answers with silence.
+const subLangs = new Set(LANGS.map((l) => l[0]));
+// The subtitle code for a voice code (zh-Hant → zh, pt-BR → pt, fil → tl), or null.
+function subCodeOf(live) {
+  if (!live) return null;
+  if (subLangs.has(live)) return live;
+  const alias = Object.keys(LIVE_ALIAS).find((a) => LIVE_ALIAS[a] === live && subLangs.has(a));
+  const base = live.split("-")[0];
+  return alias || (subLangs.has(base) ? base : null);
+}
+// Live reads its language when it starts: a change while it runs stops it and says so.
+function liveLangChanged() {
+  if (!liveRunning) return;
+  chrome.runtime.sendMessage({ type: "LIVE_END" }); liveIsMine = false;
+  liveStoppedFor = "Now " + langMeta(liveTargetCode())[1] + ". Press the button again.";
+  liveUI(false, liveStoppedFor);
+}
+function followSubtitleLang() {
+  const first = (state.targets && state.targets[0]) || "";
+  if (subCodeOf(state.liveTarget || "") === first) return; // same language already (keeps zh-Hant, pt-PT)
+  const ok = normLiveCode(first);
+  if (!ok || ok === state.liveTarget) return; // a language Live can't speak leaves the voice where it was
+  state.liveTarget = ok; saveSetting({ liveTarget: ok });
+  el("liveLangSearch").value = langMeta(ok)[1]; showLiveFlag();
+  liveLangChanged();
+}
 function renderLiveMenu(showAll) {
   const menu = el("liveLangMenu");
   // The box holds the CURRENT language's name, so treat a focus (showAll) as an
@@ -1009,10 +1144,15 @@ function showLiveFlag(searching) {
   el("liveLangFlag").innerHTML = flag;
   el("liveLangFlag").hidden = !flag;
   el("liveLangSearch").classList.toggle("hasflag", !!flag);
+  if (!searching) liveWordingRefresh();
 }
 function setLiveTarget(code) {
-  state.liveTarget = code;
-  saveSetting({ liveTarget: code });
+  const changed = code !== state.liveTarget;
+  const first = subCodeOf(code); // becomes the first subtitle language too, in place of the old first
+  const targets = first ? [first, ...(state.targets || []).slice(1).filter((c) => c !== first)] : state.targets;
+  saveSetting({ liveTarget: code, targets });
+  renderChips(); renderMode();
+  if (changed) liveLangChanged();
   el("liveLangSearch").value = langMeta(code)[1];
   showLiveFlag();
   el("liveLangMenu").classList.remove("show");
@@ -1072,9 +1212,9 @@ el("liveBtn").addEventListener("click", async () => {
         // only a full tab can show the prompt again (or undo the block via the
         // padlock menu). Open ours and point the user there.
         chrome.tabs.create({ url: chrome.runtime.getURL("mic-permission.html") });
-        liveUI(false, "Microphone blocked — opened a page to grant access. Allow it there, then press Start again.", true);
+        liveUI(false, "Microphone blocked — opened a page to grant access. Allow it there, then press the button again.", true);
       } else {
-        liveUI(false, "Microphone blocked (" + (e.name || e) + "). Allow microphone access for the extension, then press Start again.", true);
+        liveUI(false, "Microphone blocked (" + (e.name || e) + "). Allow microphone access for the extension, then press the button again.", true);
       }
       return;
     }
@@ -1086,7 +1226,7 @@ el("liveBtn").addEventListener("click", async () => {
   // own error path failed too — say so instead of sitting on "Connecting…".
   const sentAt = Date.now();
   setTimeout(() => {
-    if (liveRunning && liveStateAt < sentAt) liveUI(false, "No answer from the capture page in 10s — reload the extension (chrome://extensions ↻), reload this tab, and press Start again.", true);
+    if (liveRunning && liveStateAt < sentAt) liveUI(false, "No answer from the capture page in 10s — reload the extension (chrome://extensions ↻), reload this tab, and press the button again.", true);
   }, 10000);
 });
 chrome.runtime.onMessage.addListener((msg) => {
@@ -1096,15 +1236,24 @@ chrome.runtime.onMessage.addListener((msg) => {
     liveStateAt = Date.now();
     // The stats line is the whole diagnosis: "sent" proves capture works,
     // "heard/spoke" prove Gemini responds, "voice" proves playback scheduled.
+    if (msg.running && msg.stats && msg.stats.heardTail && msg.stats.heardTail.length > 40 && chrome.i18n && chrome.i18n.detectLanguage) {
+      try { chrome.i18n.detectLanguage(msg.stats.heardTail, (r) => { void chrome.runtime.lastError; const top = r && r.isReliable && r.languages && r.languages[0]; liveHeardLang = top && top.percentage >= 70 ? langBase(top.language) : ""; }); } catch {}
+    }
+    if (msg.running) liveStoppedFor = ""; else liveHeardLang = "";
     let text;
     if (msg.error) text = msg.error;
-    else if (!msg.running) text = "Stopped.";
-    else if (msg.stats) text = `Live ${Math.floor(msg.stats.secs / 60)}:${String(msg.stats.secs % 60).padStart(2, "0")} · sent ${msg.stats.upSecs}s audio · heard ${msg.stats.heard} · spoke ${msg.stats.spoke} (${msg.stats.voiceSecs}s voice)`
+    else if (!msg.running) text = liveStoppedFor || "Stopped.";
+    else if (msg.stats) text = liveSentence(msg.stats);
+    else if (msg.stage) text = msg.stage; // pre-session progress — a stall names its stage
+    else text = "Live — connected, waiting for audio…";
+    // The counters stay, small, under the sentence: "sent" proves capture works, "heard/spoke"
+    // prove Gemini responds, "voice" proves playback was scheduled.
+    const nums = el("liveNumbers");
+    nums.hidden = !(msg.running && msg.stats && !msg.error && state && state.debugHud); // the counters are for diagnosis: the gear page's Debug overlay shows them
+    if (!nums.hidden) nums.textContent = `Live ${Math.floor(msg.stats.secs / 60)}:${String(msg.stats.secs % 60).padStart(2, "0")} · sent ${msg.stats.upSecs}s audio · heard ${msg.stats.heard} · spoke ${msg.stats.spoke} (${msg.stats.voiceSecs}s voice)`
       + (msg.stats.chunks != null ? ` · out ${msg.stats.chunks}ch/${msg.stats.ints}int/${msg.stats.ctx} → ${msg.stats.tgt}` : "")
       + (msg.stats.lagMs ? ` · voice ${(msg.stats.lagMs / 1000).toFixed(1)} s behind` : "")
       + (msg.stats.syncMs != null ? (msg.stats.syncMs ? ` · original waits ${(msg.stats.syncMs / 1000).toFixed(1)} s` : " · original on time") : "");
-    else if (msg.stage) text = msg.stage; // pre-session progress — a stall names its stage
-    else text = "Live — connected, waiting for audio…";
     liveUI(msg.running, text, !!msg.error);
     updateLiveIdle(msg.running && msg.stats ? msg.stats.idleSecs : 0);
     if (!msg.running) { liveIsMine = false; liveElsewhere = false; }
@@ -1654,7 +1803,7 @@ function renderLearnWords() {
       const prov = state.translationProvider === "claude" ? "claude" : state.translationProvider === "claude-cli" ? "claude-cli" : "openai";
       const usd = window.SV_PRICING.estCost({
         provider: prov,
-        model: prov === "openai" ? "gpt-4o-mini" : claudeModelNow(),
+        model: prov === "openai" ? "gpt-6-luna" : claudeModelNow(),
         inTok: nW * 35 + batches * 260, outTok: nW * 45,
       });
       enrich.hidden = false;
@@ -2162,6 +2311,17 @@ async function load() {
   const g = await chrome.storage.local.get([...Object.keys(DEFAULTS), "linePositions", "clipOverrides", "communityTips"]); // communityTips has no default: unanswered is its own state
   clipOverrides = g.clipOverrides || {};
   clipBase = await resolveClipBase();                       // which video (if any) is open
+  // Languages saved per video by earlier versions: the one on the open video becomes the
+  // language everywhere (it was picked by hand, on the video in front of the person), the
+  // rest are dropped.
+  {
+    const mine = clipBase && clipOverrides[clipBase];
+    if (mine && Array.isArray(mine.targets) && mine.targets.length) { g.targets = mine.targets; chrome.storage.local.set({ targets: mine.targets }); }
+    let cleaned = false;
+    for (const b of Object.keys(clipOverrides)) for (const k of EVERYWHERE) if (clipOverrides[b] && k in clipOverrides[b]) { delete clipOverrides[b][k]; cleaned = true; }
+    for (const b of Object.keys(clipOverrides)) if (clipOverrides[b] && !Object.keys(clipOverrides[b]).length) delete clipOverrides[b];
+    if (cleaned) chrome.storage.local.set({ clipOverrides });
+  }
   const ov = (clipBase && clipOverrides[clipBase]) || {};   // this clip's saved tweaks
   state = { ...DEFAULTS, linePositions: {}, ...g, ...ov };  // effective = defaults ← global ← clip
   delete state.clipOverrides;
@@ -2186,6 +2346,7 @@ async function load() {
   el("storyBoard").checked = state.storyBoard !== false;
   el("communityTips").checked = state.communityTips === true; // unanswered counts as no
   el("liveBrief").checked = state.liveBrief !== false;
+  el("liveText").checked = state.liveText !== false;
   el("liveSync").value = ["auto", "off", "1", "2", "3", "4", "5"].includes(String(state.liveSync)) ? String(state.liveSync) : "auto";
   // Claude Code is offered in every install (operator, 2026-11-15); see the note above #cliBridgeSection.
   el("tipsAhead").value = ["off", "1", "3", "all"].includes(state.tipsAhead) ? state.tipsAhead : (state.translationProvider === "claude-cli" ? "1" : "off"); // not chosen yet: ahead on the bridge (the subscription pays), only when asked on a metered key; same rule as content/common.js
@@ -2210,6 +2371,7 @@ async function load() {
     const ok = normLiveCode(want) || normLiveCode((state.targets && state.targets[0]) || "en") || "en";
     if (ok !== state.liveTarget) { state.liveTarget = ok; persist({ liveTarget: ok }); }
   }
+  followSubtitleLang();
   el("liveLangSearch").value = langMeta(liveTargetCode())[1];
   showLiveFlag();
   el("dbgHud").checked = !!state.debugHud;
@@ -2273,7 +2435,7 @@ async function load() {
   renderDecks();
 }
 
-// ── hidden tribute: tap the logo three times, or hold the version line ────────
+// ── hidden tribute: tap the logo three times, or rest the mouse on the logo or the version line ──
 // In memory of Agha Mansoor. The portrait + words live in shared/tribute.js
 // (window.SV_TRIBUTE), loaded before this script. The header's version line
 // (v1330.2 · Mansoor — his year, his name) is the quiet door: park the mouse on
@@ -2292,14 +2454,39 @@ async function load() {
     el("memArt").textContent = tr.portrait;
     el("memName").textContent = "In memory of " + tr.name;
     el("memDed").textContent = tr.dedication;
+    if (tr.verse) { el("memVerse").textContent = tr.verse.fa.join("\n"); el("memVerseEn").textContent = tr.verse.en; }
     const card = el("memoryCard");
+    clearTimeout(leaveT); clearTimeout(goneT);
+    card.classList.remove("leaving", "quick");
     card.hidden = false;
+    parkedAt = lastXY || [0, 0]; // the doors sleep until the mouse has really moved (see arm)
     // Double rAF: the card must PAINT at opacity 0 before .show lands, or the
     // 1.5s fade-in is skipped and it snaps into view.
     requestAnimationFrame(() => requestAnimationFrame(() => card.classList.add("show")));
+    leaveT = setTimeout(() => leave(false), 1500 + STAY_MS); // it leaves by itself, slowly
   }
+  // Leaving: the slow farewell by itself (about 4 s, see .memcard.leaving), or a short fade on a click.
+  const STAY_MS = 14000; // long enough to read the words and the verse
+  let leaveT = 0, goneT = 0;
+  function leave(quick) {
+    const c = el("memoryCard");
+    if (c.hidden) return;
+    clearTimeout(leaveT); clearTimeout(goneT);
+    c.classList.toggle("quick", !!quick);
+    c.classList.add("leaving"); c.classList.remove("show");
+    goneT = setTimeout(() => { c.hidden = true; c.classList.remove("leaving", "quick"); parkedAt = lastXY || [0, 0]; }, quick ? 800 : 4200);
+  }
+  // The mouse that opened the card is usually still resting on the logo. While the card left it let
+  // the pointer through, and when it was gone the logo was under the pointer again: the hold started
+  // over and the card came back, again and again (operator, 2026-12-04). The doors now sleep from the
+  // moment the card opens until it is gone AND the mouse has moved away from where it rested.
+  let lastXY = null, parkedAt = null;
+  document.addEventListener("mousemove", (e) => {
+    lastXY = [e.clientX, e.clientY];
+    if (parkedAt && el("memoryCard").hidden && Math.hypot(e.clientX - parkedAt[0], e.clientY - parkedAt[1]) > 8) parkedAt = null;
+  }, true);
   // The whole card closes it (the bottom hint says so); the × stays for instinct.
-  const closeCard = () => { const c = el("memoryCard"); c.classList.remove("show"); c.hidden = true; };
+  const closeCard = () => leave(true);
   const close = el("memClose");
   if (close) close.addEventListener("click", closeCard);
   el("memoryCard").addEventListener("click", closeCard);
@@ -2308,12 +2495,18 @@ async function load() {
   const ver = el("verTag");
   if (ver) {
     try { const m = chrome.runtime.getManifest(); ver.textContent = "v" + (m.version_name || m.version); } catch { ver.textContent = ""; }
+    // Resting the mouse on the logo opens it too (operator, 2026-12-03: "when I keep the mouse on logo ...
+    // for my father"); until then only the version line did. Both light the logo and his name together.
     let holdT = 0;
-    ver.addEventListener("mouseenter", () => {
-      ver.classList.add("arming"); // starts the 2.5s color/glow "unlocking" cue
-      holdT = setTimeout(() => { ver.classList.remove("arming"); showMemory(); }, 2500);
-    });
-    ver.addEventListener("mouseleave", () => { ver.classList.remove("arming"); clearTimeout(holdT); });
+    const arm = (e) => {
+      if (e) lastXY = [e.clientX, e.clientY];
+      if (parkedAt || !el("memoryCard").hidden) return; // asleep: the card is up, or the mouse has not moved since it left
+      clearTimeout(holdT);
+      ver.classList.add("arming"); logo.classList.add("arming"); // the 2.5s warming glow is the countdown
+      holdT = setTimeout(() => { disarm(); showMemory(); }, 2500);
+    };
+    const disarm = () => { ver.classList.remove("arming"); logo.classList.remove("arming"); clearTimeout(holdT); };
+    for (const door of [ver, logo]) { door.addEventListener("mouseenter", arm); door.addEventListener("mouseleave", disarm); }
   }
 })();
 

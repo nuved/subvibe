@@ -91,8 +91,13 @@
   const NAME = "Agha Mansoor";
   const DEDICATION = "In loving memory of my father, Agha Mansoor — who taught me to stay curious and gave me the room to discover. Every line of this exists because of you.";
 
+  // The verse he used to say (operator, 2026-12-04, from memory: "خدایا چنان کن سرنوشت کار ما"). This is the
+  // form people say; it goes back to Nezami's Sharafnameh (the prayer, ganjoor.net/nezami/5ganj/sharafname/sh2),
+  // where the couplet reads "رهی پیشم آور که فرجام کار / تو خشنود باشی و من رستگار". The English is ours.
+  const VERSE = { fa: ["خدایا چنان کن سرانجام کار", "تو خشنود باشی و ما رستگار"], en: "Lord, bring our work to such an end that You are pleased, and we are saved." };
+
   const g = (typeof window !== "undefined") ? window : (typeof globalThis !== "undefined" ? globalThis : this);
-  try { g.SV_TRIBUTE = { portrait: PORTRAIT, name: NAME, dedication: DEDICATION }; } catch (e) {}
+  try { g.SV_TRIBUTE = { portrait: PORTRAIT, name: NAME, dedication: DEDICATION, verse: VERSE }; } catch (e) {}
 
   // Console easter egg — type  subvibe.remember()  anywhere SubVibe runs.
   try {
@@ -100,6 +105,7 @@
     g.subvibe.remember = function () {
       console.log("%c" + PORTRAIT, "font-family:ui-monospace,Menlo,Consolas,monospace;font-size:9px;line-height:1.05;color:#b8c9e6;");
       console.log("%c♥  " + DEDICATION, "color:#7fe0b0;font-size:12.5px;font-weight:600;");
+      console.log("%c" + VERSE.fa.join("  ·  ") + "\n" + VERSE.en, "color:#e8c27a;font-size:12.5px;");
       return "In memory of " + NAME;
     };
     if (!g.__svRememberHinted) {

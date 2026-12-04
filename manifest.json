@@ -1,9 +1,9 @@
 {
   "manifest_version": 3,
-  "name": "SubVibe - AI Subtitle Translator",
+  "name": "SubVibe - Live Translate & Subtitles for Video",
   "version": "1330.5.0",
   "version_name": "1330.5 · Mansoor",
-  "description": "AI subtitles for streaming video — in sync, cached free on replay, or hear it translated aloud live in your language.",
+  "description": "Hear or read any video in your language: live voice translation and in-sync subtitles, cached free on replay.",
   "homepage_url": "https://nimanou.com",
   "icons": {
     "16": "icons/icon-16.png",
@@ -93,6 +93,7 @@
       ],
       "js": [
         "shared/edition.js",
+        "shared/nocaps.js",
         "content/adapters/youtube.js",
         "shared/title.js",
         "shared/presets.js",
@@ -118,6 +119,7 @@
       ],
       "js": [
         "shared/edition.js",
+        "shared/nocaps.js",
         "content/adapters/netflix.js",
         "shared/title.js",
         "shared/presets.js",
@@ -143,6 +145,7 @@
       ],
       "js": [
         "shared/edition.js",
+        "shared/nocaps.js",
         "content/adapters/zdf.js",
         "shared/title.js",
         "shared/presets.js",
@@ -168,6 +171,7 @@
       ],
       "js": [
         "shared/edition.js",
+        "shared/nocaps.js",
         "content/adapters/dw.js",
         "shared/title.js",
         "shared/presets.js",
@@ -194,6 +198,7 @@
       ],
       "js": [
         "shared/edition.js",
+        "shared/nocaps.js",
         "content/adapters/prime.js",
         "shared/title.js",
         "shared/presets.js",
@@ -219,6 +224,7 @@
       ],
       "js": [
         "shared/edition.js",
+        "shared/nocaps.js",
         "content/adapters/udemy.js",
         "shared/title.js",
         "shared/presets.js",
@@ -247,6 +253,7 @@
       ],
       "js": [
         "shared/edition.js",
+        "shared/nocaps.js",
         "content/adapters/x.js",
         "shared/title.js",
         "shared/presets.js",
@@ -272,6 +279,7 @@
       ],
       "js": [
         "shared/edition.js",
+        "shared/nocaps.js",
         "content/adapters/linkedin.js",
         "shared/title.js",
         "shared/presets.js",

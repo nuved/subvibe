@@ -39,9 +39,18 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (msg.type === "LIVE_START") liveStart(msg);
   else if (msg.type === "LIVE_SYNC") { lvSync = String(msg.sync || "auto"); applyLiveSync(); }
   else if (msg.type === "LIVE_STOP") liveStop("stopped");
+  else if (msg.type === "LIVE_RENOTE") {
+    // The tab moved on to another video. The note is about the old one and Google takes a note
+    // only when a session opens, so the session is renewed with the new note, the way a GoAway
+    // renews it: the capture goes on and the gap is one handshake.
+    if (!lvRunning || !lvCfg || !lvWs || String(msg.instruction || "") === String(lvCfg.instruction || "")) return;
+    lvCfg.instruction = String(msg.instruction || "");
+    lvRenewing = true;
+    try { lvWs.close(1000, "new video"); } catch {}
+  }
 });
 
-const lvState = (running, error, stage) => chrome.runtime.sendMessage({ type: "LIVE_STATE", running, error: error || null, stage: stage || null, stats: lvStats && running ? { secs: Math.round((Date.now() - lvStats.t0) / 1000), upSecs: Math.round(lvStats.upSamples / 16000), heard: lvStats.textIn, spoke: lvStats.textOut, voiceSecs: Math.round(lvStats.voiceMs / 1000), chunks: lvChunksN, ints: lvIntsN, ctx: lvCtxOut ? lvCtxOut.state : "—", tgt: lvCfg ? lvCfg.targetCode : "?", idleSecs: lvLastActivityAt ? Math.round((Date.now() - lvLastActivityAt) / 1000) : 0, lagMs: lvLagMs, syncMs: lvDelay ? Math.round(lvSyncSecs() * 1000) : null } : null });
+const lvState = (running, error, stage) => chrome.runtime.sendMessage({ type: "LIVE_STATE", running, error: error || null, stage: stage || null, stats: lvStats && running ? { secs: Math.round((Date.now() - lvStats.t0) / 1000), upSecs: Math.round(lvStats.upSamples / 16000), heard: lvStats.textIn, spoke: lvStats.textOut, voiceSecs: Math.round(lvStats.voiceMs / 1000), loudSecs: Math.round(lvStats.loudMs / 1000), heardTail: lvStats.heardTail, chunks: lvChunksN, ints: lvIntsN, ctx: lvCtxOut ? lvCtxOut.state : "—", tgt: lvCfg ? lvCfg.targetCode : "?", idleSecs: lvLastActivityAt ? Math.round((Date.now() - lvLastActivityAt) / 1000) : 0, lagMs: lvLagMs, syncMs: lvDelay ? Math.round(lvSyncSecs() * 1000) : null } : null });
 
 // 2s heartbeat: report flow counters to the popup AND self-terminate after
 // LV_IDLE_MS with no heard/spoken audio. Runs entirely in the offscreen page
@@ -184,7 +193,7 @@ function connectLive() {
       setupSeen = true;
       clearTimeout(watchdog);
       lvRetries = 0;
-      if (!lvStats) { lvStats = { t0: Date.now(), upSamples: 0, textIn: 0, textOut: 0, voiceMs: 0 }; lvLastActivityAt = Date.now(); }
+      if (!lvStats) { lvStats = { t0: Date.now(), upSamples: 0, textIn: 0, textOut: 0, voiceMs: 0, loudMs: 0, heardTail: "" }; lvLastActivityAt = Date.now(); }
       startLivePipe();
       lvState(true);
       if (!lvStatsT) lvStatsT = setInterval(lvHeartbeat, 2000); // popup heartbeat + idle auto-stop
@@ -231,7 +240,9 @@ function connectLive() {
     const parts = (sc.modelTurn && sc.modelTurn.parts) || [];
     for (const p of parts) {
       const d = p.inlineData;
-      if (d && d.data && /audio\/pcm/.test(d.mimeType || "")) scheduleLiveAudio(d.data, d.mimeType);
+      // Google's guide gives the output format (PCM16, 24 kHz) but no mimeType for it: a part that
+      // carries data with no type, or any audio type, is the voice. scheduleLiveAudio defaults to 24 kHz.
+      if (d && d.data && (!d.mimeType || /^audio\//.test(d.mimeType))) scheduleLiveAudio(d.data, d.mimeType);
     }
     // Forensics for stream-shape bugs: the first 40 raw transcript chunks land in
     // the offscreen console (chrome://extensions → SubVibe → Inspect views:
@@ -240,7 +251,7 @@ function connectLive() {
       lvDbgN++;
       console.debug("[SubVibe live raw]", JSON.stringify({ in: sc.inputTranscription && sc.inputTranscription.text, out: sc.outputTranscription && sc.outputTranscription.text, turnComplete: !!sc.turnComplete }));
     }
-    if (sc.inputTranscription && sc.inputTranscription.text) { lvTurn.orig = mergeStreamText("orig", lvTurn.orig, sc.inputTranscription.text); if (lvStats) lvStats.textIn++; lvLastActivityAt = Date.now(); }
+    if (sc.inputTranscription && sc.inputTranscription.text) { lvTurn.orig = mergeStreamText("orig", lvTurn.orig, sc.inputTranscription.text); if (lvStats) { lvStats.textIn++; lvStats.heardTail = (lvStats.heardTail + " " + sc.inputTranscription.text).slice(-320); } lvLastActivityAt = Date.now(); }
     if (sc.outputTranscription && sc.outputTranscription.text) { lvTurn.out = mergeStreamText("out", lvTurn.out, sc.outputTranscription.text); if (lvStats) lvStats.textOut++; lvLastActivityAt = Date.now(); }
     if (sc.turnComplete) flushLiveText();
     else if (lvTurn.orig || lvTurn.out) {
@@ -348,7 +359,7 @@ function startLivePipe() {
   const wire = (node) => { lvProc = node; lvSrc.connect(lvProc); lvProc.connect(mute); mute.connect(lvCtxIn.destination); };
   // The deprecated ScriptProcessorNode only when a worklet can't be had (Chrome lists the
   // deprecation on the extension's Errors page, so the worklet is the normal road).
-  const legacy = () => { if (!lvCtxIn || lvProc) return; const sp = lvCtxIn.createScriptProcessor(4096, 1, 1); sp.onaudioprocess = (e) => sendPcm(e.inputBuffer.getChannelData(0)); wire(sp); };
+  const legacy = () => { if (!lvCtxIn || lvProc) return; const sp = lvCtxIn.createScriptProcessor(2048, 1, 1); sp.onaudioprocess = (e) => sendPcm(e.inputBuffer.getChannelData(0)); wire(sp); };
   const ctx = lvCtxIn;
   if (ctx.audioWorklet && typeof AudioWorkletNode === "function") {
     ctx.audioWorklet.addModule(chrome.runtime.getURL("offscreen-live-worklet.js"))
@@ -404,7 +415,13 @@ function scheduleLiveAudio(b64, mime) {
   }
   lvCursor = at + buf.duration;
   lvChunksN++;
-  if (lvStats) lvStats.voiceMs += buf.duration * 1000;
+  if (lvStats) {
+    lvStats.voiceMs += buf.duration * 1000;
+    // Google keeps sending chunks while it has nothing to say (a video already in the voice
+    // language): they are silence, and counting them made the popup say "Speaking".
+    let e = 0; for (let i = 0; i < f.length; i += 8) e += f[i] * f[i];
+    if (Math.sqrt(e / Math.max(1, f.length / 8)) > 0.01) lvStats.loudMs += buf.duration * 1000;
+  }
   lvScheduled.push(src);
   src.onended = () => { const i = lvScheduled.indexOf(src); if (i >= 0) lvScheduled.splice(i, 1); };
 }
@@ -434,18 +451,23 @@ function mergeStreamText(chan, prev, add) {
   return prev + add;                                    // pure delta
 }
 
-// Long monologues would wrap the overlay into a wall — display the tail only,
-// cut at a word boundary.
-function displayTail(s, cap) {
-  s = s.trim();
-  if (s.length <= cap) return s;
-  const cut = s.slice(s.length - cap);
-  const sp = cut.indexOf(" ");
-  return "…" + (sp > 0 ? cut.slice(sp + 1) : cut);
+// The part of a growing transcript that is on screen. The text is cut into pages from its
+// START, at word ends (and at a sentence end once a page is more than half full), and the
+// last page is shown: a page only grows at its end, so the words already on screen stay where
+// they are. The tail window used before moved its start with every new word, so the whole
+// block re-wrapped several times a second while saying the same thing (operator, 2026-12-04).
+function displayPage(s, cap) {
+  let page = "";
+  for (const w of String(s || "").trim().split(/\s+/).filter(Boolean)) {
+    const full = page.length + 1 + w.length > cap;
+    const sentenceDone = page.length >= cap * 0.55 && /[.!?\u061f\u3002\u2026]["')\]]?$/.test(page);
+    page = page && (full || sentenceDone) ? w : page ? page + " " + w : w;
+  }
+  return page;
 }
 
 function sendLiveText(final) {
-  const orig = displayTail(lvTurn.orig, 180), out = displayTail(lvTurn.out, 180);
+  const orig = displayPage(lvTurn.orig, 90), out = displayPage(lvTurn.out, 90);
   if (orig || out) chrome.runtime.sendMessage({ type: "LIVE_TEXT", original: orig, translated: out, partial: !final });
   if (final) lvTurn = { orig: "", out: "" };
 }

@@ -9,14 +9,37 @@ const $ = (id) => document.getElementById(id);
 const LANGS = window.SV_LANGS;
 const langName = (code) => (LANGS.find(([c]) => c === code) || [])[1] || code;
 const PROVIDERS = {
-  openai: { store: "apiKey", msg: "VERIFY_KEY", works: "Works: subtitles will be translated with this key." },
-  claude: { store: "anthropicKey", msg: "VERIFY_ANTHROPIC", works: "Works: subtitles will be translated with this key." },
-  gemini: { store: "geminiKey", msg: "VERIFY_GEMINI", works: "Works: Live voice is ready." },
+  // how: what an empty card says, for someone who has never made a key
+  openai: { store: "apiKey", msg: "VERIFY_KEY", works: "Works: subtitles will be translated with this key.", how: "Get a key opens OpenAI: sign in, create a secret key, copy it, paste it here." },
+  claude: { store: "anthropicKey", msg: "VERIFY_ANTHROPIC", works: "Works: subtitles will be translated with this key.", how: "Get a key opens Anthropic's console: create a key, copy it, paste it here." },
+  gemini: { store: "geminiKey", msg: "VERIFY_GEMINI", works: "Works: Live voice is ready.", how: "Get a key opens Google AI Studio: sign in with a Google account, create a key, paste it here." },
 };
 let chosen = "en"; // popup.js's default until something else is stored or picked
 
+// A first visit starts on the reader's own language: the first one the browser lists that isn't
+// English (someone who lists Persian next to English reads Persian), else English.
+function browserLang() {
+  const has = (c) => LANGS.some(([code]) => code === c);
+  const list = (navigator.languages || [navigator.language || "en"]).map((l) => String(l).toLowerCase().split("-")[0]).filter(has);
+  return list.find((c) => c !== "en") || list[0] || "en";
+}
+
+// Step 1's sample: one sentence as it sits on a video, the spoken line small and the chosen
+// language large. Written by hand (no key exists yet); a language without a line says so in words.
+const DEMO = {
+  en: "I'll explain everything tomorrow.", de: "Ich erkläre dir morgen alles.", es: "Mañana te lo explico todo.",
+  fr: "Je t'expliquerai tout demain.", ru: "Завтра я всё объясню.", uk: "Завтра я все поясню.",
+  tr: "Yarın sana her şeyi anlatacağım.", ar: "سأشرح لك كل شيء غدًا.", fa: "فردا همه‌چیز را برایت توضیح می‌دهم.",
+  hi: "मैं कल तुम्हें सब कुछ समझा दूँगा।",
+};
+function renderDemo() {
+  $("demoOrig").textContent = DEMO[chosen === "en" ? "de" : "en"]; // the video speaks another language than the reader's
+  $("demoTr").textContent = DEMO[chosen] || "Every line, in " + langName(chosen) + ".";
+}
+
 const POPULAR = ["fa", "de", "en", "tr", "ar", "es", "fr", "uk", "ru", "hi"];
 function renderGrid(q) {
+  renderDemo();
   const list = (q
     ? LANGS.filter(([code, name]) => name.toLowerCase().includes(q.toLowerCase()) || code === q.toLowerCase())
     : LANGS.filter(([code]) => POPULAR.includes(code) || code === chosen)
@@ -117,7 +140,13 @@ async function goto(n) {
 const closeGuide = async () => { await saveNow(); chrome.tabs.getCurrent((t) => { if (t && t.id != null) chrome.tabs.remove(t.id); else window.close(); }); };
 $("next1").addEventListener("click", () => { chrome.storage.local.set({ targets: [chosen] }); goto(2); });
 $("next2").addEventListener("click", () => goto(3));
-$("skip2").addEventListener("click", () => goto(3));
+// One way forward: the button says what continuing means while no key is in any field.
+function keysEntered() {
+  const any = Object.keys(PROVIDERS).some((p) => card(p).querySelector("input").value.trim());
+  $("next2").textContent = any ? "Continue →" : "Continue without a key →";
+  $("noKeyNote").hidden = any;
+}
+$("step2").addEventListener("input", keysEntered);
 for (const b of document.querySelectorAll("[data-back]")) b.addEventListener("click", () => goto(+b.dataset.back));
 // Opening a video is the LAST thing the guide does, so nothing is left unseen behind it.
 $("tryYoutube").addEventListener("click", () => { chrome.tabs.create({ url: "https://www.youtube.com" }); closeGuide(); });
@@ -125,12 +154,15 @@ $("doneBtn").addEventListener("click", closeGuide);
 
 (async () => {
   const s = await chrome.storage.local.get(["targets", "apiKey", "anthropicKey", "geminiKey", "keyChecks"]);
-  if (Array.isArray(s.targets) && s.targets[0]) chosen = s.targets[0];
+  if (Array.isArray(s.targets) && s.targets[0]) chosen = s.targets[0]; else chosen = browserLang();
   renderGrid("");
+  for (const [p, cfg] of Object.entries(PROVIDERS)) if (!s[cfg.store]) say(p, cfg.how);
+  if (s.anthropicKey) $("otherEngine").open = true; // a saved Anthropic key is never hidden behind the fold
   for (const [p, cfg] of Object.entries(PROVIDERS)) if (s[cfg.store]) {
     card(p).querySelector("input").value = s[cfg.store];
     const c = (s.keyChecks || {})[p], mine = c && c.tail === s[cfg.store].slice(-4);
     if (mine && c.ok) say(p, cfg.works + " ✓", "ok"); else if (mine) say(p, c.message || "This key didn't work.", "err"); else say(p, "A key is saved. Check tests it.");
   }
+  keysEntered();
   if (location.hash === "#keys") goto(2);
 })();

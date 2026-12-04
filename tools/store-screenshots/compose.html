@@ -19,7 +19,7 @@
   body { width: 1280px; height: 800px; overflow: hidden; display: flex; align-items: center;
     font-family: -apple-system, "Segoe UI", system-ui, sans-serif; color: #241F1A;
     background: #FAF6F0 radial-gradient(circle at 82% 45%, #FDE8E4 0%, #F7EFE5 38%, #FAF6F0 75%); }
-  .left { flex: 1; padding: 0 40px 0 84px; }
+  .left { flex: 1; padding: 0 30px 0 72px; }
   .mark { display: flex; align-items: center; gap: 12px; margin-bottom: 30px; }
   .mark img { width: 40px; height: 40px; border-radius: 11px; }
   .mark span { font-family: "Baloo 2"; font-size: 26px; letter-spacing: .2px; }
@@ -29,10 +29,12 @@
   li { list-style: none; font-size: 21px; color: #5B5348; margin: 15px 0; padding-left: 26px; position: relative; }
   li::before { content: ""; position: absolute; left: 0; top: 9px; width: 10px; height: 10px; border-radius: 50%;
     background: #F45D48; box-shadow: 0 0 10px rgba(244, 93, 72, .55); }
-  .right { flex: none; width: 486px; display: flex; justify-content: center; }
-  .frame { width: 400px; height: 664px; overflow: hidden; border-radius: 16px; border: 1px solid #EDE5DA;
+  /* The popup is shown pixel for pixel (460 wide, captured at 1×): a shrunken copy made every letter soft
+     (operator, 2026-12-04: "why are the shots blurry"). The store takes 1280×800 at most, so 1:1 is the sharpest there is. */
+  .right { flex: none; display: flex; justify-content: center; padding-right: 44px; }
+  .frame { width: 462px; height: 664px; overflow: hidden; border-radius: 16px; border: 1px solid #EDE5DA;
     box-shadow: 0 24px 70px -18px rgba(93, 64, 35, .45); background: #FAF6F0; }
-  .frame img { width: 400px; height: auto; display: block; } /* whole 460px popup scaled to width */
+  .frame img { height: auto; display: block; } /* shown at the capture's own pixel width (?w=): no resampling */
   /* trust variant: no popup frame — one centered statement */
   body.trust { justify-content: center; text-align: center; }
   body.trust .left { flex: none; padding: 0; max-width: 860px; }
@@ -55,14 +57,14 @@
         "Real-time voice translation of the tab's audio",
         "No microphone access — captures the tab safely",
         "70+ languages, one click to start" ] },
-      subtitles: { h: "AI subtitles — <em>in sync</em>, cached free on replay", b: [
+      subtitles: { h: "Subtitles in your language, <em>in sync</em>", b: [
         "Pre-translated ahead of the playhead, never lagging",
-        "OpenAI or Claude — your own key, your model",
+        "Cached on your device: replays are free",
         "Or just style the video's captions, free" ] },
       style: { h: "Subtitles that look the way <em>you</em> want", b: [
-        "Presets from Classic to Cinema to Pill",
+        "Seven looks, five highlight colours",
         "Custom font, color, background and outline",
-        "Karaoke highlight, sized and placed per video" ] },
+        "Light and dark theme" ] },
       learn: { h: "The videos you watch become your <em>vocabulary</em>", b: [
         "Every word: meaning, level and the real sentence",
         "One tap into a Leitner spaced-repetition trainer",
@@ -77,7 +79,12 @@
     document.getElementById("h").innerHTML = TABS[tab].h;
     document.getElementById("b").innerHTML = TABS[tab].b.map((t) => "<li>" + t + "</li>").join("");
     if (tab === "trust") { document.body.classList.add("trust"); document.getElementById("rightCol").remove(); }
-    else document.getElementById("shot").src = "shots/raw-" + tab + ".png";
+    else {
+      document.getElementById("shot").src = "shots/raw-" + tab + ".png";
+      // ?w=<px>&h=<px>: the capture's own width and how much of its height shows, in picture pixels (shoot.mjs sets both).
+      const q = new URLSearchParams(location.search), w = +q.get("w") || 460, h = +q.get("h"), f = document.querySelector(".frame");
+      f.style.width = (w + 2) + "px"; document.getElementById("shot").style.width = w + "px"; if (h) f.style.height = (h + 2) + "px";
+    }
   </script>
 </body>
 </html>

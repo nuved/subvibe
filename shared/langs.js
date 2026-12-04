@@ -28,11 +28,18 @@
     ["si", "Sinhala", "🇱🇰"], ["km", "Khmer", "🇰🇭"], ["my", "Burmese", "🇲🇲"], ["lo", "Lao", "🇱🇦"],
     ["mr", "Marathi", "🇮🇳"], ["te", "Telugu", "🇮🇳"], ["ml", "Malayalam", "🇮🇳"], ["kn", "Kannada", "🇮🇳"],
     ["gu", "Gujarati", "🇮🇳"], ["pa", "Punjabi", "🇮🇳"], ["am", "Amharic", "🇪🇹"], ["cy", "Welsh", "🏴󠁧󠁢󠁷󠁬󠁳󠁿"],
+    // 2026-12-03: every language Live can speak can also be read as subtitles, so the
+    // voice can follow the subtitle language for all of them.
+    ["ca", "Catalan", "🏳️"], ["eu", "Basque", "🏳️"], ["gl", "Galician", "🏳️"], ["be", "Belarusian", "🇧🇾"],
+    ["uz", "Uzbek", "🇺🇿"], ["mn", "Mongolian", "🇲🇳"], ["sd", "Sindhi", "🇵🇰"], ["jv", "Javanese", "🇮🇩"],
+    ["su", "Sundanese", "🇮🇩"], ["ha", "Hausa", "🇳🇬"], ["zu", "Zulu", "🇿🇦"], ["rw", "Kinyarwanda", "🇷🇼"],
+    ["ak", "Akan", "🇬🇭"],
   ];
 
   // Dub / Live-Translate target set — the EXACT list Gemini's live-translate model
   // documents as supported (ai.google.dev/gemini-api/docs/live-api/live-translate,
-  // 70+ languages, bidirectional). Codes are Google's own BCP-47 (zh-Hans/zh-Hant,
+  // 70+ languages, bidirectional; compared row by row with the page on 2026-12-03:
+  // the same 78). Codes are Google's own BCP-47 (zh-Hans/zh-Hant,
   // pt-BR/pt-PT, fil), so the code we hand the model is one it actually speaks.
   // This is deliberately its OWN list, not the subtitle set: it adds languages the
   // text translator doesn't offer (Basque, Catalan, Akan…) and drops ones Gemini
