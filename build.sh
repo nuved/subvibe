@@ -48,7 +48,7 @@ rm -f "$OUT"
 # The `.*` / `*/.*` excludes drop ALL hidden files — not just .git, but local
 # dev state (.claude, .playwright-mcp, .superpowers) that a clean CI checkout
 # never has but a local build would otherwise bake into the store package.
-EXCLUDE=(-x "tools/*" -x "docs/*" -x "*.md" -x ".gitignore" -x ".git/*" -x ".github/*" -x "build.sh" -x "build/*"
+EXCLUDE=(-x "tools/*" -x "docs/*" -x "*.md" -x ".gitignore" -x ".git/*" -x ".github/*" -x "build.sh" -x "build/*" -x "service/*"
   -x "icons/icon.svg" -x ".*" -x "*/.*" -x "*.zip" -x "*.DS_Store" -x "**/.DS_Store")
 # The store package doesn't carry the Claude Code bridge's installer and host.
 [ "$STORE" = 1 ] && EXCLUDE+=(-x "bridge/*")
