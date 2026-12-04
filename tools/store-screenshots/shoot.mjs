@@ -10,7 +10,7 @@ const here = path.dirname(fileURLToPath(import.meta.url)), shots = path.join(her
 // size itself, and compose.html shows the capture pixel for pixel. (A shrunken 2× capture was soft; operator, 2026-12-04.)
 const SCALE = 1.25, W = 460;
 // tab → how much of the popup shows (CSS px from its top; ends on a clean edge, above the list of site names).
-const CUT = { live: 530, subtitles: 592, style: 556 };
+const CUT = { live: 576, subtitles: 592, style: 556 };
 const prof = fs.mkdtempSync(path.join(os.tmpdir(), "sv-shoot-"));
 const ctx = await chromium.launchPersistentContext(prof, { channel: "chromium", headless: true, args: ["--disable-extensions-except=" + path.resolve(ext), "--load-extension=" + path.resolve(ext)], viewport: { width: W, height: 620 }, deviceScaleFactor: SCALE });
 const sw = ctx.serviceWorkers()[0] || await ctx.waitForEvent("serviceworker", { timeout: 15000 });

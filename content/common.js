@@ -161,7 +161,11 @@
     // is sent to a translator, so no "Translation failed: no key" flashes on every batch, and
     // the video shows the spoken line, as the popup says. While Live runs, its transcript is
     // the translation and takes the screen (liveOwnsText).
-    liveOwnsText = false;
+    // With a key for the text engine it is the same in "Translate": two Persian texts, one read and one
+    // heard, did not match (operator, 2026-12-04: "two different subtitles that is not matched with the
+    // voice"), so the voice's own words are the translated line while Live runs. "Original only" keeps the
+    // video's captions under the voice, and the Live setting liveText: false keeps the timed subtitles.
+    liveOwnsText = merged.translateOn !== false && merged.liveText !== false;
     if (merged.translateOn !== false && !textKeySaved) { merged.noTextKey = true; merged.showOriginal = true; merged.targets = []; liveOwnsText = true; }
     return merged;
   }
@@ -4316,8 +4320,8 @@
         // that's the only text source there is.
         // Heartbeats repeat running:true every 2s — announce the takeover ONCE
         // (the re-announcing toast was flashing on the video every beat).
-        // Without a key for the text engine those subtitles are the original only: the transcript
-        // carries the translation, so it takes the screen (liveEnter tears the caption engine down).
+        // In "Translate" the transcript is the translation (liveOwnsText: the voice and the text must say
+        // the same words), so it takes the screen (liveEnter tears the caption engine down).
         if (cueListActive && !liveMode && !liveOwnsText) { if (!liveVoiceOnly) { liveVoiceOnly = true; setStatus("Live Translate — voice over your subtitles."); } }
         else if (!liveVoiceOnly) liveEnter(); // take the stage immediately — silence the scrape engine
       }
