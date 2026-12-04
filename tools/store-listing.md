@@ -51,6 +51,8 @@ New in this version
 
 • Live Translate runs on Google's newest Gemini live-translation model, and
   it is told what the video is about, so it knows the names and the topic
+• While the live voice speaks, its words appear on the video and light up
+  as you hear them, so what you read is what you hear
 • A new look: a calm light theme, a dark theme, and Live Translate on top,
   one click away
 • Word highlight in five colours, with a preview of your subtitles right in
