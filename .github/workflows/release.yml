@@ -1,6 +1,6 @@
 name: Release
 
-# A version tag (v1330.6.0, …) builds the packages from that tag and publishes them on a GitHub Release:
+# A version tag on main (v1330.6.0, …) builds the packages from that tag and publishes them on a GitHub Release:
 # the full edition (load unpacked), the store edition (the zip uploaded to the Chrome Web Store), the two
 # Firefox packages, a per-file SHA-256 list for each, and SHA256SUMS. Every file gets GitHub's build
 # attestation (Sigstore): proof that this repository's workflow built it from that tag, which anyone can
@@ -23,6 +23,8 @@ jobs:
     steps:
       - name: Check out the tagged source
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # the whole history, so "is this tag on main" can be answered
 
       - name: Build the packages (no build step; the zips hold the source at this tag)
         run: |
@@ -32,6 +34,11 @@ jobs:
           bash build.sh --store --firefox
           sha256sum subvibe-*.zip subvibe-*.files.sha256 > SHA256SUMS
           cat SHA256SUMS
+
+      - name: Only a tag on main is released (dev builds are tests, see ci.yml)
+        run: |
+          git fetch --quiet origin main
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main || { echo "::error::$GITHUB_REF_NAME points at $GITHUB_SHA, which is not on main. Merge dev into main first, then tag main."; exit 1; }
 
       - name: The tag matches manifest.json
         run: |

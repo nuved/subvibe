@@ -27,12 +27,13 @@
 set -e
 cd "$(dirname "$0")"
 
-STORE=0; FIREFOX=0
+STORE=0; FIREFOX=0; DEV=0
 for a in "$@"; do
   case "$a" in
     --store) STORE=1 ;;
     --firefox) FIREFOX=1 ;;
-    *) echo "usage: ./build.sh [--store] [--firefox]" >&2; exit 2 ;;
+    --dev) DEV=1 ;;   # a test build: "dev <commit>" in the version the popup shows; never a release
+    *) echo "usage: ./build.sh [--store] [--firefox] [--dev]" >&2; exit 2 ;;
   esac
 done
 
@@ -41,7 +42,13 @@ NAME="subvibe"
 [ "$STORE" = 1 ] && NAME="$NAME-store"
 [ "$FIREFOX" = 1 ] && NAME="$NAME-firefox"
 OUT_DIR="$(cd "${SUBVIBE_OUT_DIR:-.}" && pwd)"
-OUT="$OUT_DIR/$NAME-v${VER}.zip"
+DEV_LABEL=""
+if [ "$DEV" = 1 ]; then
+  DEV_LABEL="dev $(git rev-parse --short=7 HEAD)"
+  OUT="$OUT_DIR/$NAME-v${VER}-dev-$(git rev-parse --short=7 HEAD).zip"
+else
+  OUT="$OUT_DIR/$NAME-v${VER}.zip"
+fi
 rm -f "$OUT"
 
 # Everything EXCEPT dev-only files. What's left is exactly what ships.
@@ -62,8 +69,8 @@ zip -r -X -q "$WORK/sel.zip" . "${EXCLUDE[@]}"
 unzip -q "$WORK/sel.zip" -d "$TMP"
 EPOCH="${SOURCE_DATE_EPOCH:-$(git log -1 --format=%ct 2>/dev/null || echo 1700000000)}"
 
-if [ "$STORE" = 1 ] || [ "$FIREFOX" = 1 ]; then
-  STORE="$STORE" FIREFOX="$FIREFOX" python3 - "$TMP" <<'PY'
+if [ "$STORE" = 1 ] || [ "$FIREFOX" = 1 ] || [ "$DEV" = 1 ]; then
+  STORE="$STORE" FIREFOX="$FIREFOX" DEV_LABEL="$DEV_LABEL" python3 - "$TMP" <<'PY'
 import json, sys, os, re
 tmp = sys.argv[1]
 store, firefox = os.environ["STORE"] == "1", os.environ["FIREFOX"] == "1"
@@ -113,6 +120,10 @@ if store:
     os.makedirs(os.path.join(tmp, "shared"), exist_ok=True)
     with open(os.path.join(tmp, "shared", "edition.js"), "w") as f:
         f.write(src.replace('const NAME = "full";', 'const NAME = "store";'))
+
+if os.environ.get("DEV_LABEL"):
+    # A test build of a branch, not a release: the popup shows e.g. "v1330.6 dev a52c5c3".
+    m["version_name"] = m.get("version_name", m["version"]).split(" · ")[0] + " " + os.environ["DEV_LABEL"]
 
 if firefox:
     #  • background: event-page "scripts" alongside "service_worker" (the MDN

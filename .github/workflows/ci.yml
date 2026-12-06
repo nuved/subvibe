@@ -2,7 +2,8 @@ name: CI
 
 # Every push to dev or main and every pull request: the unit tests, all four packages, and the proof that
 # the build is reproducible (two builds of the same source give the same zip, byte for byte) and that
-# tools/verify/verify.mjs accepts the store package it is meant to accept.
+# tools/verify/verify.mjs accepts the store package it is meant to accept. A push to dev also leaves test
+# packages on the run ("dev <commit>" in the popup's version): for trying a change, never a release.
 
 on:
   push:
@@ -42,3 +43,15 @@ jobs:
           V=$(python3 -c 'import json;print(json.load(open("manifest.json"))["version"])')
           U="$RUNNER_TEMP/unpacked"; mkdir "$U" && unzip -q subvibe-store-v$V.zip -d "$U"
           node tools/verify/verify.mjs --dir "$U" --ref subvibe-store-v$V.zip
+      - name: Test packages of this commit (not a release)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/dev'
+        run: |
+          mkdir -p "$RUNNER_TEMP/devpkg"
+          SUBVIBE_OUT_DIR="$RUNNER_TEMP/devpkg" bash build.sh --dev
+          SUBVIBE_OUT_DIR="$RUNNER_TEMP/devpkg" bash build.sh --store --dev
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'push' && github.ref == 'refs/heads/dev'
+        with:
+          name: subvibe-dev-${{ github.sha }}
+          path: ${{ runner.temp }}/devpkg/*.zip
+          retention-days: 14
