@@ -78,11 +78,34 @@ try {
     kvClock({ base, live: false, vid: true, videoMs: vNow, rate: 1, paused: false, wall: wallNow(), shift: 0 });
     await sleep(200);
     out.e.ctxPlay = lvCtxOut.state; out.e.sentAfter = out.texts.slice(n0).map((t) => t.text);
+    // A long turn that never ends (a talk): voice in sentences, words growing, no turnComplete; then a jump back.
+    // Its words must be kept (in pieces, and the rest at the jump) so the rewind has lines to show.
+    kvClock({ base, live: false, vid: true, videoMs: 50000, rate: 1, paused: false, wall: wallNow(), shift: 0 });
+    clock = { v0: 50000, w0: wallNow() };
+    lvLagMs = 1000; lvSeekMuteUntil = 0; lvTurn = { orig: "", out: "" };
+    const sentsOut = ["Erster Satz der langen Rede, der eine Weile dauert und einiges sagt.", "Der zweite Satz kommt gleich danach und hat auch genug Worte darin.", "Ein dritter Satz folgt, und die Rede geht immer weiter ohne Pause hier.", "Der vierte Satz ist noch nicht ganz fertig gesprochen worden, als"];
+    const sentsOrig = ["First sentence of the long talk, which lasts a while and says a lot.", "The second sentence comes right after and has enough words too.", "A third sentence follows, and the talk goes on without a pause here.", "The fourth sentence has not been fully spoken yet when"];
+    const kept0 = kv.lines.length;
+    for (let t = 0; t < 1500; t += 250) { kvClock({ base, live: false, vid: true, videoMs: clock.v0 + (wallNow() - clock.w0), rate: 1, paused: false, wall: wallNow(), shift: 0 }); await sleep(250); } // the voice comes one lag after the speech
+    for (let i = 0; i < sentsOut.length; i++) {
+      for (let j = 0; j < 8; j++) { // 2 s of voice in 250 ms pieces, then 500 ms of silence
+        kvClock({ base, live: false, vid: true, videoMs: clock.v0 + (wallNow() - clock.w0), rate: 1, paused: false, wall: wallNow(), shift: 0 });
+        kvPiece(new Float32Array(6000).fill(0.2), 250, true);
+        if (j === 4) { lvTurn.out = sentsOut.slice(0, i + 1).join(" "); lvTurn.orig = sentsOrig.slice(0, i + 1).join(" "); kvText(); }
+        await sleep(250);
+      }
+      kvPiece(new Float32Array(12000), 500, false); await sleep(500);
+    }
+    const before = kv.lines.length + kv.pendLines.length;
+    kvClock({ base, live: false, vid: true, videoMs: 50500, rate: 1, paused: false, wall: wallNow(), shift: 0 }); // jump back
+    await sleep(200);
+    out.f = { piecesBeforeJump: before - kept0, lines: kv.lines.slice(kept0).map((l) => ({ v: l.v, end: l.end, text: l.text, orig: l.orig })), turnLeft: lvTurn.out };
     kvEnd();
     await chrome.runtime.sendMessage({ type: "AUDIO_DELETE", prefix: base + ":live:" });
     return out;
   });
   const near = (a, b, tol) => Math.abs(a - b) <= tol;
+  const sentsOrigAll = "First sentence of the long talk, which lasts a while and says a lot. The second sentence comes right after and has enough words too. A third sentence follows, and the talk goes on without a pause here. The fourth sentence has not been fully spoken yet when";
   check("encoded as Opus through WebCodecs", r.codec === "opus", r.codec);
   check("covered part: no connection to Google", r.a.connects === 0 && r.a.covered === true, "connects " + r.a.connects);
   check("sentence 1 starts on the picture at 10.0 s", r.a.starts[0] && near(r.a.starts[0].v, 10000, 60), JSON.stringify(r.a.starts[0]));
@@ -101,6 +124,11 @@ try {
   check("leaving the kept part tells the tab (covered: false)", r.d.kept.some((x) => x.covered === false), JSON.stringify(r.d.kept.map((x) => x.covered)));
   check("pause: the voice's output waits and no words reach the screen", r.e.ctxPaused === "suspended" && r.e.sentWhilePaused === 0, JSON.stringify(r.e));
   check("play: the voice goes on and the held words show", r.e.ctxPlay === "running" && r.e.sentAfter.join() === "سلام", JSON.stringify(r.e));
+  const f = r.f, words = f.lines.map((l) => l.text).join(" ");
+  check("a long turn is kept in pieces while it grows (no turn end needed)", f.piecesBeforeJump >= 1, JSON.stringify(f.piecesBeforeJump));
+  check("a jump keeps the words so far: all four sentences are kept lines", /^Erster Satz/.test(words) && /als$/.test(words) && f.lines.length >= 2, JSON.stringify(f.lines.map((l) => [l.v, l.end, l.text.slice(0, 20) + "…" + l.text.slice(-12)])));
+  check("the kept pieces sit back to back on the video, from about 50.5 s (voice at 51.5 s, lag 1 s)", f.lines.length && f.lines[0].v >= 50000 && f.lines[0].v <= 51000 && f.lines.every((l, i) => !i || l.v >= f.lines[i - 1].end - 1), JSON.stringify(f.lines.map((l) => [l.v, l.end])));
+  check("the spoken words go with them", f.lines.map((l) => l.orig).join(" ") === sentsOrigAll, JSON.stringify(f.lines.map((l) => l.orig)));
   check("no page errors", !errs.length, errs.join(" | "));
 } finally {
   await ctx.close();

@@ -202,3 +202,27 @@ test("a finished line spans the kept sentences spoken with it; a new copy replac
   const lines = [{ v: 40000, end: 45000, text: "a" }, { v: 50500, end: 53000, text: "old" }];
   assert.deepEqual(L.mergeLines(lines, { v: 50000, end: 54000, text: "new" }).map((l) => l.text), ["a", "new"]);
 });
+
+test("a long turn is kept in pieces cut at a settled sentence end; the spoken words after as many sentences", () => {
+  const out = "Das ist der erste Satz, der ziemlich lang ist und weitergeht. Hier kommt der zweite Satz mit mehr Worten darin. Und ein dritter Satz folgt jetzt noch dazu, damit es lang genug wird. Und noch ein paar Worte, die noch nicht fertig sind";
+  const orig = "This is the first sentence, which is rather long and goes on. Here comes the second sentence with more words in it. And a third sentence follows now so that it gets long enough. And a few more words";
+  const c = L.pieceCut(out, orig);
+  assert.ok(c, "cut");
+  assert.ok(out.slice(0, c.out).endsWith("lang genug wird."), out.slice(0, c.out));
+  assert.ok(orig.slice(0, c.orig).endsWith("long enough."), orig.slice(0, c.orig));
+  assert.equal(L.pieceCut("Kurz. Noch kurz.", "Short. Still short."), null, "short: not yet");
+  assert.equal(L.pieceCut("a".repeat(150) + ". " + "b".repeat(30), ""), null, "the only sentence end is not settled 40 characters back");
+  const run = Array.from({ length: 80 }, (_, i) => "wort" + i).join(" "); // no punctuation at all
+  const r = L.pieceCut(run, "");
+  assert.ok(r && run[r.out] === " " && r.out <= run.length - 40, "past 400 characters: at a word end");
+});
+
+test("pieces of one turn sit back to back: a sentence goes to one piece only", () => {
+  const placed = [{ firstWall: 1000, v: 10000, ms: 2000, base: "b" }, { firstWall: 4000, v: 13000, ms: 2000, base: "b" }, { firstWall: 7000, v: 16000, ms: 2000, base: "b" }];
+  const a = L.spanOf(placed, { firstWall: 900, lastWall: 4200 });
+  const b = L.spanOf(placed, { firstWall: 4200, lastWall: 9000 });
+  assert.deepEqual([a.v, a.end], [10000, 15000]);
+  assert.deepEqual([b.v, b.end], [16000, 18000], "the second piece does not reach back into the first");
+  const lines = L.mergeLines(L.mergeLines([], { ...a, text: "A" }), { ...b, text: "B" });
+  assert.deepEqual(lines.map((l) => l.text), ["A", "B"], "so neither replaces the other");
+});
