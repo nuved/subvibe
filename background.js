@@ -276,6 +276,19 @@ async function idbAudioKeys(prefix) {
   });
 }
 
+// Live's kept voice (shared/livevoice.js): one write puts a sentence, drops the copies it replaces and
+// saves the heard ranges, in one transaction.
+async function idbAudioWrite(puts, drops) {
+  const d = await db();
+  return new Promise((resolve, reject) => {
+    const tx = d.transaction("audio", "readwrite"), st = tx.objectStore("audio");
+    for (const k of drops || []) if (typeof k === "string") st.delete(k);
+    for (const [k, v] of puts || []) if (typeof k === "string" && v) st.put(v, k);
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+  });
+}
+
 async function idbAudioDeletePrefix(prefix) {
   if (!prefix) return 0;
   const d = await db();
@@ -3089,6 +3102,34 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           break;
         case "AUDIO_DELETE":
           sendResponse({ ok: true, removed: await idbAudioDeletePrefix(msg.prefix || "") });
+          break;
+        // ── Live's kept voice: the capture page ⇄ the audio store ──
+        case "LIVE_VOICE_PUT": // {puts: [[key, value]], drops: [key]}
+          if (!String(sender && sender.url || "").includes("offscreen")) { sendResponse({ error: "capture page only" }); break; }
+          await idbAudioWrite(msg.puts, msg.drops);
+          sendResponse({ ok: true });
+          break;
+        case "LIVE_VOICE_GET": { // {keys} → {items: {key: value}}
+          const items = {};
+          for (const k of (msg.keys || []).slice(0, 40)) items[k] = await idbAudioGet(k);
+          sendResponse({ items });
+          break;
+        }
+        case "LIVE_VOICE_INDEX": { // {prefix} → {items: [{key, ms}], ranges}
+          const p = String(msg.prefix || "");
+          if (!/:live:/.test(p)) { sendResponse({ items: [], ranges: [] }); break; }
+          const rows = await idbAudioKeys(p + "#");
+          const r = await idbAudioGet(p + ":ranges");
+          sendResponse({ items: rows, ranges: (r && r.ranges) || [] });
+          break;
+        }
+        case "LIVE_VOICE_FORGET": // popup → here and the capture page; while Live runs the capture page deletes (kvForget)
+          if (!liveActive && /:live:$/.test(String(msg.prefix || ""))) await idbAudioDeletePrefix(msg.prefix);
+          sendResponse({ ok: true });
+          break;
+        case "LIVE_CLOCK": // the Live tab's video clock → the capture page (only from the tab Live listens to)
+          if (sender && sender.tab && sender.tab.id === liveTabId && liveActive) chrome.runtime.sendMessage({ ...msg, type: "LIVE_VCLOCK" }).catch(() => {});
+          sendResponse({ ok: true });
           break;
         case "REPAIR_LABELS": {
           // One-time healing: a YouTube track whose stored url's ?v= disagrees

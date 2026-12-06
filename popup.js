@@ -12,7 +12,7 @@ const LIVE_ALIAS = window.SV_LIVE_ALIAS || {};
 // Coerce a code to one Gemini's live model accepts, or null if it can't voice it.
 const normLiveCode = (code) => (LIVE_CODES.has(code) ? code : (LIVE_CODES.has(LIVE_ALIAS[code]) ? LIVE_ALIAS[code] : null));
 
-const DEFAULTS = { liveBrief: true, liveText: true, enabled: true, translateOn: true, targets: ["en"], showOriginal: true, bigLine: window.SV_EDITION && !SV_EDITION.has("learn") ? "tr" : "orig", hideNative: true, karaokeHl: true, karaokeStyle: "classic", storyBoard: true, tipsAhead: "", learnLang: "", apiKey: "", translationProvider: "openai", claudeModel: "claude-sonnet-5-5", anthropicKey: "", cliBridgeOk: false, cliBridgeInfo: "", keepNames: true, keepTerms: "", position: "auto", size: "md", stylePreset: "classic", styleCustom: {}, syncOffset: 0, dubEnabled: false, ttsProvider: "openai", geminiKey: "", tmdbKey: "", shotDelay: 0, dubVoice: "marin", dubGeminiVoice: "Kore", dubMultiVoice: false, dubDuckLevel: 0.12, dubPace: 1, liveModel: "gemini-4-live-translate", liveSync: "auto", audioDeviceId: "", liveTarget: "", debugHud: false, uiTheme: "light" };
+const DEFAULTS = { liveBrief: true, liveText: true, enabled: true, translateOn: true, targets: ["en"], showOriginal: true, bigLine: window.SV_EDITION && !SV_EDITION.has("learn") ? "tr" : "orig", hideNative: true, karaokeHl: true, karaokeStyle: "classic", storyBoard: true, tipsAhead: "", learnLang: "", apiKey: "", translationProvider: "openai", claudeModel: "claude-sonnet-5-5", anthropicKey: "", cliBridgeOk: false, cliBridgeInfo: "", keepNames: true, keepTerms: "", position: "auto", size: "md", stylePreset: "classic", styleCustom: {}, syncOffset: 0, dubEnabled: false, ttsProvider: "openai", geminiKey: "", tmdbKey: "", shotDelay: 0, dubVoice: "marin", dubGeminiVoice: "Kore", dubMultiVoice: false, dubDuckLevel: 0.12, dubPace: 1, liveVoiceShift: 0, liveModel: "gemini-4-live-translate", liveSync: "auto", audioDeviceId: "", liveTarget: "", debugHud: false, uiTheme: "light" };
 const el = (id) => document.getElementById(id);
 // The store package offers none of the extras (shared/edition.js): html.ed-store hides every
 // [data-extra] element, and the few places below that would switch one on ask ED first.
@@ -50,7 +50,7 @@ let menuActive = -1;
 let clipBase = null;
 let clipOverrides = {};
 let clipLoadSeq = 0; // guards loadThisVideo()'s async audioRows() fills against a stale re-run (e.g. Clear cache)
-const CLIP_FIELDS = ["targets", "showOriginal", "position", "size", "syncOffset", "linePositions"];
+const CLIP_FIELDS = ["targets", "showOriginal", "position", "size", "syncOffset", "linePositions", "liveVoiceShift"];
 // The sites this package runs on (shared/sites.js): only the ones its own manifest lists.
 const SUPPORTED_SITES = SV_SITES.inPackage(chrome.runtime.getManifest());
 async function activeTabHost() {
@@ -504,10 +504,14 @@ const langBase = (c) => { const b = String(c || "").toLowerCase().split("-")[0];
 function liveSentence(s) {
   const lang = langMeta(liveTargetCode())[1] || "your language";
   const loud = typeof s.loudSecs === "number" ? s.loudSecs : s.voiceSecs; // voice that can be heard: Google also sends silence
+  // Where the video was heard before, the kept voice plays on the picture (offscreen-live.js kvDecide).
+  if (s.kept && s.kept.on) return "Playing the kept " + lang + " voice on the picture. Nothing is sent to Google.";
+  if (s.kept && !s.kept.connected) return s.kept.keptSecs ? "Connecting to Google for the part not heard yet…" : "Connecting to Google…";
   if (s.upSecs < 1 && s.secs >= 4) return "No sound is reaching SubVibe from this tab. Is the video playing?";
   if (liveHeardLang && liveHeardLang === langBase(liveTargetCode()) && loud < 2)
     return "This video is already in " + lang + ", so there is nothing to translate. Pick the language you want to hear, above.";
-  if (loud > 0) return "Speaking " + lang + "." + (s.lagMs ? " The voice runs " + (s.lagMs / 1000).toFixed(1) + " s behind." : "");
+  if (loud > 0) return "Speaking " + lang + "." + (s.lagMs ? " The voice runs " + (s.lagMs / 1000).toFixed(1) + " s behind." : "")
+    + (s.kept ? " Rewind or watch again and it plays on time." : "");
   if (s.heard > 0 && s.secs >= 10) return "Google hears the video but has said nothing in " + lang + ". If the video is already in " + lang + ", pick another language above.";
   return "Listening. The " + lang + " voice starts a few seconds in.";
 }
@@ -568,7 +572,7 @@ function renderMode() {
   renderBigLine(lang);
   el("modeOrigSub").textContent = "no " + lang + " on the video";
   el("subModeHint").textContent =
-    mode === "off" ? "SubVibe subtitles are off. Live Translate (Dub tab) still works on its own."
+    mode === "off" ? "SubVibe subtitles are off. The voice button above still works on its own."
     : mode === "original" ? (state.storyBoard === false
         ? "The video shows only the spoken line, and nothing is translated. Pick Translate to see " + lang + " on the video."
         : "The video shows only the spoken line. " + lang + " appears only on the story board beside the video, paid by " + payer + ". Pick Translate to see it on the video.")
@@ -603,6 +607,16 @@ el("liveBrief").addEventListener("change", () => persist({ liveBrief: el("liveBr
 el("liveText").addEventListener("change", () => persist({ liveText: el("liveText").checked }));
 // The note Live gave the interpreter for this session, word for word (background liveNote); "" hides it.
 function liveNoteShow(text) { el("liveNote").hidden = !text; el("liveNoteText").textContent = text || ""; }
+// Live's own original volume (it borrowed Film mode's slider, greyed out whenever Film mode was off).
+const liveOrigVolOf = () => (typeof state.liveOrigVol === "number" ? state.liveOrigVol : typeof state.dubDuckLevel === "number" ? state.dubDuckLevel : 0.12);
+let liveVolT;
+el("liveOrigVol").addEventListener("input", () => {
+  const v = +el("liveOrigVol").value / 100;
+  el("liveOrigVolVal").textContent = el("liveOrigVol").value + "%";
+  state.liveOrigVol = v;
+  chrome.runtime.sendMessage({ type: "LIVE_ORIGVOL", vol: v }).catch(() => {}); // a running session hears it at once
+  clearTimeout(liveVolT); liveVolT = setTimeout(() => persist({ liveOrigVol: v }), 120);
+});
 el("liveSync").addEventListener("change", () => { const sync = el("liveSync").value; state.liveSync = sync; persist({ liveSync: sync }); chrome.runtime.sendMessage({ type: "LIVE_SYNC", sync }).catch(() => {}); });
 el("tipsAhead").addEventListener("change", () => persist({ tipsAhead: el("tipsAhead").value }));
 el("position").addEventListener("change", () => { saveSetting({ position: el("position").value }); });
@@ -1219,7 +1233,7 @@ el("liveBtn").addEventListener("click", async () => {
       return;
     }
   }
-  chrome.runtime.sendMessage({ type: "LIVE_BEGIN", tabId, wantTab: !state.audioDeviceId, deviceId: state.audioDeviceId || "", origVol: typeof state.dubDuckLevel === "number" ? state.dubDuckLevel : 0.12, target, targetCode: liveTargetCode(), model: state.liveModel || "gemini-4-live-translate", sync: state.liveSync || "auto" },
+  chrome.runtime.sendMessage({ type: "LIVE_BEGIN", tabId, wantTab: !state.audioDeviceId, deviceId: state.audioDeviceId || "", origVol: liveOrigVolOf(), target, targetCode: liveTargetCode(), model: state.liveModel || "gemini-4-live-translate", sync: state.liveSync || "auto" },
     (r) => { void chrome.runtime.lastError; if (liveRunning) liveNoteShow(r && r.note); });
   liveNoteShow("");
   // Total-silence watchdog: if NOTHING reports back within 10s, every layer's
@@ -1250,15 +1264,51 @@ chrome.runtime.onMessage.addListener((msg) => {
     // prove Gemini responds, "voice" proves playback was scheduled.
     const nums = el("liveNumbers");
     nums.hidden = !(msg.running && msg.stats && !msg.error && state && state.debugHud); // the counters are for diagnosis: the gear page's Debug overlay shows them
-    if (!nums.hidden) nums.textContent = `Live ${Math.floor(msg.stats.secs / 60)}:${String(msg.stats.secs % 60).padStart(2, "0")} · sent ${msg.stats.upSecs}s audio · heard ${msg.stats.heard} · spoke ${msg.stats.spoke} (${msg.stats.voiceSecs}s voice)`
-      + (msg.stats.chunks != null ? ` · out ${msg.stats.chunks}ch/${msg.stats.ints}int/${msg.stats.ctx} → ${msg.stats.tgt}` : "")
+    const mmss = (n) => Math.floor(n / 60) + ":" + String(n % 60).padStart(2, "0");
+    if (!nums.hidden) nums.textContent = `Live ${mmss(msg.stats.secs)} · ${mmss(msg.stats.upSecs)} of sound sent · ${msg.stats.heard} lines heard · ${msg.stats.spoke} spoken (${mmss(msg.stats.voiceSecs)} of voice)`
       + (msg.stats.lagMs ? ` · voice ${(msg.stats.lagMs / 1000).toFixed(1)} s behind` : "")
-      + (msg.stats.syncMs != null ? (msg.stats.syncMs ? ` · original waits ${(msg.stats.syncMs / 1000).toFixed(1)} s` : " · original on time") : "");
+      + (msg.stats.syncMs != null ? (msg.stats.syncMs ? ` · original waits ${(msg.stats.syncMs / 1000).toFixed(1)} s` : " · original on time") : "")
+      + (msg.stats.kept ? ` · ${mmss(msg.stats.kept.keptSecs)} of voice kept` : "");
+    liveKeptUI(msg.running && msg.stats ? msg.stats.kept : null);
     liveUI(msg.running, text, !!msg.error);
     updateLiveIdle(msg.running && msg.stats ? msg.stats.idleSecs : 0);
     if (!msg.running) { liveIsMine = false; liveElsewhere = false; }
   }
 });
+
+// ── Live's kept voice for this video: the − / + nudge and the "Forget it" line ──
+// The nudge shows while Live runs on a recorded video whose voice is kept (offscreen-live.js reports
+// stats.kept). Same labels and steps as the subtitle dock below, the value shown as stored (+ = later).
+let liveKeptSecs = null; // this video's kept voice in the current language, from the store (null = unknown)
+function liveKeptUI(kept) {
+  const box = el("liveVoiceSync");
+  if (kept && typeof kept.keptSecs === "number") liveKeptSecs = kept.keptSecs;
+  box.hidden = !(liveRunning && kept && kept.keptSecs > 0);
+  if (!box.hidden && document.activeElement !== el("lvShiftInput")) el("lvShiftInput").value = (+state.liveVoiceShift || 0).toFixed(1);
+  const m = liveKeptSecs ? Math.max(1, Math.round(liveKeptSecs / 60)) : 0;
+  el("liveKeptRow").hidden = !m;
+  if (m) el("liveKeptText").textContent = "Kept voice for this video: " + m + " min. It plays on the picture.";
+}
+function setVoiceShift(v) {
+  const s = Math.max(-3, Math.min(3, Math.round((+v || 0) * 10) / 10));
+  state.liveVoiceShift = s;
+  el("lvShiftInput").value = s.toFixed(1);
+  saveSetting({ liveVoiceShift: s }); // per video (CLIP_FIELDS); the tab re-sends its clock with it
+}
+el("lvShiftBack").addEventListener("click", () => setVoiceShift((+state.liveVoiceShift || 0) - 0.1));
+el("lvShiftFwd").addEventListener("click", () => setVoiceShift((+state.liveVoiceShift || 0) + 0.1));
+el("lvShiftInput").addEventListener("change", () => setVoiceShift(parseFloat(el("lvShiftInput").value)));
+el("lvShiftReset").addEventListener("click", () => setVoiceShift(0));
+el("liveKeptForget").addEventListener("click", () => {
+  if (!clipBase) return;
+  chrome.runtime.sendMessage({ type: "LIVE_VOICE_FORGET", prefix: clipBase + ":live:" }).catch(() => {});
+  liveKeptSecs = 0; liveKeptUI(null);
+});
+async function liveKeptLoad() {
+  if (!clipBase) return;
+  const r = await chrome.runtime.sendMessage({ type: "LIVE_VOICE_INDEX", prefix: clipBase + ":live:" + liveTargetCode() }).catch(() => null);
+  if (r && r.items) { liveKeptSecs = Math.round(r.items.reduce((a, x) => a + (x.ms || 0), 0) / 1000); liveKeptUI(null); }
+}
 
 // Sync dock — writes instantly so the overlay shifts without a reload.
 // The dock shows subtitle DELAY (standard player convention: − = earlier,
@@ -2308,7 +2358,7 @@ function startGameWithScope(lang, scope) {
 
 // ── load ─────────────────────────────────────────────────────────────────────
 async function load() {
-  const g = await chrome.storage.local.get([...Object.keys(DEFAULTS), "linePositions", "clipOverrides", "communityTips"]); // communityTips has no default: unanswered is its own state
+  const g = await chrome.storage.local.get([...Object.keys(DEFAULTS), "linePositions", "clipOverrides", "communityTips", "liveOrigVol"]); // communityTips has no default: unanswered is its own state
   clipOverrides = g.clipOverrides || {};
   clipBase = await resolveClipBase();                       // which video (if any) is open
   // Languages saved per video by earlier versions: the one on the open video becomes the
@@ -2397,6 +2447,9 @@ async function load() {
   el("dubMultiVoice").checked = !!state.dubMultiVoice;
   el("dubDuck").value = Math.round((typeof state.dubDuckLevel === "number" ? state.dubDuckLevel : 0.12) * 100);
   el("dubDuckVal").textContent = el("dubDuck").value + "%";
+  el("liveOrigVol").value = Math.round(liveOrigVolOf() * 100);
+  el("liveOrigVolVal").textContent = el("liveOrigVol").value + "%";
+  liveKeptLoad().catch(() => {});
   el("dubPace").value = Math.round((typeof state.dubPace === "number" ? state.dubPace : 1) * 100);
   el("dubPaceVal").textContent = (el("dubPace").value / 100).toFixed(2) + "×";
   // 🎓 Learn: the tab shows THIS video's words + sentences (tap to save);

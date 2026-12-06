@@ -1,7 +1,36 @@
 # Next session: Live's own voice, in sync on a recorded video
 
-Written 2026-12-04 from the operator's words that day. Nothing here is built.
-Start with task 1.
+Written 2026-12-04 from the operator's words that day. Task 1 was built on 2026-12-06 (branch
+`live-voice-replay`, see "Built" below); tasks 2 and 3 are not.
+
+## Built 2026-12-06 (task 1)
+
+- `shared/livevoice.js` (tests: `tools/tests/livevoice.test.mjs`): the video clock with seeks as epochs,
+  the voice cut into sentences at 400 ms of output silence, each sentence placed at the video time of
+  its speech onset (or the one it continues, or its first voice minus the measured lag), heard ranges,
+  and what to play now with the − / + nudge.
+- `content/common.js` `liveClockSend`: while Live runs, the tab sends the video's time, rate and paused
+  state twice a second and on play, pause, seek and rate change, with the per-video nudge
+  (`clipOverrides[base].liveVoiceShift`). The background relays it from the Live tab only.
+- `offscreen-live.js` `kv*`: the replay player lives in the capture page, not the content script: Chrome
+  mutes a captured tab, so a voice played in the page would only come out through the delayed
+  passthrough. Sentences are kept as Opus 24 kbit/s (WebCodecs; PCM16 where there is no encoder) in
+  the `audio` store under `<base>:live:<target>#<video ms>`, heard ranges under `…:ranges`. In a heard
+  part: the kept voice plays on the picture, the original's delay goes to 0, nothing is uploaded, and
+  after 20 s the session to Google is closed. It opens again where the video was never heard (one
+  handshake). Live streams and the microphone path are as before.
+- Popup: the Earlier / Later row in the Live card (shows while kept voice plays), Live's own "Original
+  volume" (it borrowed Film mode's greyed slider), plainer "Original sound" choices, "Forget it" for this
+  video's kept voice, the debug line in words. Film mode's fold is now "Read the subtitles aloud".
+  Library: "N min Live voice kept" per video, with a delete button.
+- Checked: node tests, `measure-popup.mjs` (no new findings except the 16 px slider every slider has),
+  `tools/live-voice/lab-check.mjs` (real Opus encode, store, decode; starts within 3 ms of the video
+  time; seek resumes inside a sentence; nudge; no Google connection while covered). Not checked by me:
+  the tab's clock on a real site, and placement with the real model (the operator's ear test).
+
+Still open from task 1: the line shown on replay is the voice's words around that sentence, cut by
+time, so a few words can fall into the neighbour; a video watched only with Live (no subtitles cached)
+does not appear in the Library list; no total size cap.
 
 ## What went wrong
 

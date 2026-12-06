@@ -4106,6 +4106,35 @@
     { const o = document.getElementById("copilot-subs"); if (o) o.classList.remove("copilot-live"); }
     setStatus("Perfect-sync subtitles are back — Live keeps speaking the translation.");
   }
+  // Live's kept voice (shared/livevoice.js) needs the video's own time: the capture page knows only sound.
+  // While a session runs, this tab sends the clock twice a second and on every play, pause, seek and rate
+  // change, stamped with the wall clock both pages share, plus this video's voice nudge (− / +).
+  let liveClockT = 0, liveClockVid = null, liveVoiceShift = 0;
+  const liveClockEvents = ["play", "pause", "seeked", "ratechange", "playing", "waiting"];
+  function liveClockSend() {
+    if (!extAlive()) { liveClockStop(); return; }
+    const v = liveVideoEl(adapter && adapter.getVideoEl ? adapter.getVideoEl() : null);
+    if (v !== liveClockVid) {
+      if (liveClockVid) for (const e of liveClockEvents) liveClockVid.removeEventListener(e, liveClockSend);
+      liveClockVid = v;
+      if (v) for (const e of liveClockEvents) v.addEventListener(e, liveClockSend);
+    }
+    const own = v && v.currentTime * 1000 >= 50; // MSE players read ~0 here: the page-world clock then (playheadMs)
+    const paused = own ? (v.paused || v.ended || v.readyState < 3) : mainClockMs != null ? mainClockPaused : !v || v.paused;
+    const live = isLiveStream === true || !!(v && v.duration === Infinity);
+    chrome.runtime.sendMessage({ type: "LIVE_CLOCK", base: clipBaseId(), live, videoMs: Math.round(playheadMs(v)), rate: (v && v.playbackRate) || 1, paused: !!paused, wall: performance.timeOrigin + performance.now(), shift: liveVoiceShift }).catch(() => {});
+  }
+  function liveClockStart() {
+    if (liveClockT) return;
+    getSettings().then((s) => { liveVoiceShift = +s.liveVoiceShift || 0; }).catch(() => {});
+    liveClockSend();
+    liveClockT = setInterval(liveClockSend, 500);
+  }
+  function liveClockStop() {
+    clearInterval(liveClockT); liveClockT = 0;
+    if (liveClockVid) for (const e of liveClockEvents) liveClockVid.removeEventListener(e, liveClockSend);
+    liveClockVid = null;
+  }
   function liveEnd() {
     if (!liveMode) return;
     liveMode = false;
@@ -4257,7 +4286,7 @@
   // Appearance keys (position, drag coords, text size, style preset/tweaks) and
   // the sync nudge apply LIVE — re-style in place, no flicker. Anything else
   // (languages, key, enabled…) restarts the engine.
-  const LIVE_KEYS = ["syncOffset", "bigLine", "position", "linePositions", "size", "stylePreset", "styleCustom", "karaokeStyle", "dubEnabled", "dubVoice", "dubGeminiVoice", "ttsProvider", "dubMultiVoice", "dubDuckLevel", "dubPace", "debugHud", "tipsAhead", "tmdbKey"];
+  const LIVE_KEYS = ["syncOffset", "liveVoiceShift", "bigLine", "position", "linePositions", "size", "stylePreset", "styleCustom", "karaokeStyle", "dubEnabled", "dubVoice", "dubGeminiVoice", "ttsProvider", "dubMultiVoice", "dubDuckLevel", "dubPace", "debugHud", "tipsAhead", "tmdbKey"];
   chrome.storage.onChanged.addListener((changes, area) => {
     if (area !== "local") return;
     const keys = Object.keys(changes);
@@ -4269,6 +4298,8 @@
       getSettings().then((s) => {
         const next = Math.round((s.syncOffset || 0) * 1000);
         if (next !== liveOffsetMs) { liveOffsetMs = next; liveOffsetChangedAt = performance.now(); }
+        const sh = +s.liveVoiceShift || 0;
+        if (sh !== liveVoiceShift) { liveVoiceShift = sh; if (liveClockT) liveClockSend(); }
         if (document.getElementById("copilot-subs")) applyAppearance(s);
       }).catch(() => {});
     }
@@ -4367,7 +4398,8 @@
         else if (!liveVoiceOnly) liveEnter(); // take the stage immediately — silence the scrape engine
       }
       if (msg.error) setStatus("Live: " + msg.error, true);
-      if (!msg.running) { liveVoiceOnly = false; liveEnd(); }
+      if (msg.running) liveClockStart();
+      if (!msg.running) { liveVoiceOnly = false; liveClockStop(); liveEnd(); }
     }
   });
 

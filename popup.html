@@ -475,6 +475,10 @@
 
     /* sync dock: − / typed delay / + with a reset underneath (− earlier, + later) */
     .syncdock { margin-top: 7px; }
+    .voicedock { margin: 4px 0 0; }
+    .voicedock .syncval input { padding-top: 7px; padding-bottom: 7px; } /* the card's controls are 33 px tall */
+    .voicedock .syncreset { margin-top: 4px; }
+    #liveKeptForget { min-height: 24px; }
     .synclbls { display: flex; justify-content: space-between; color: var(--text2); font-size: 11px; font-weight: 600; margin: 0 2px 5px; }
     .syncrow { display: flex; align-items: center; gap: 7px; }
     .syncrow .syncbtn { flex: none; padding: 8px 11px; background: var(--panel); color: var(--text); border: 1px solid var(--border); font-weight: 700; }
@@ -646,22 +650,41 @@
       <!-- What Live is doing right now, in words, where it can be seen (it used to sit inside the closed fold below). -->
       <div id="liveStatus" class="hint"></div>
       <div id="liveNumbers" class="hint livenum" hidden></div>
+      <!-- Live's kept voice (offscreen-live.js, shared/livevoice.js): where this video was heard before, the voice
+           plays on the picture, and this moves it like the subtitle nudge. Saved per video. -->
+      <div class="syncdock voicedock" id="liveVoiceSync" hidden>
+        <div class="synclbls"><span>Voice earlier</span><span>Voice later</span></div>
+        <div class="syncrow">
+          <button id="lvShiftBack" class="syncbtn" title="The kept voice 0.1 s earlier">−0.1s</button>
+          <span class="syncval">
+            <input id="lvShiftInput" type="number" step="0.1" min="-3" max="3" placeholder="0.0" title="Move the kept voice, in seconds: negative is earlier, positive later. Saved for this video." />
+            <span class="syncunit">s</span>
+          </span>
+          <button id="lvShiftFwd" class="syncbtn" title="The kept voice 0.1 s later">+0.1s</button>
+        </div>
+        <button id="lvShiftReset" class="syncreset">↺ Reset to 0.0s</button>
+      </div>
       <details class="customize" id="liveSettingsFold">
-        <summary>Live settings <span class="hint">sound source · timing · note</span></summary>
+        <summary>Live settings <span class="hint">sound · original · note</span></summary>
         <div class="row liverow">
           <span class="rowlbl">Sound source</span>
           <select id="liveDevice" style="flex:1;" title="Pick your loopback device (e.g. BlackHole) to hear the tab's audio — shared with the audio-transcription fallback"></select>
         </div>
         <div class="row liverow">
+          <span class="rowlbl">Original volume</span>
+          <input type="range" id="liveOrigVol" min="0" max="60" step="5" style="flex:1;" title="How loud the video's own sound stays under the voice" />
+          <span class="sizeval" id="liveOrigVolVal"></span>
+        </div>
+        <div class="row liverow">
           <label class="rowlbl" for="liveSync">Original sound</label>
-          <select id="liveSync" style="flex:1;" title="The translated voice runs a few seconds behind. The original sound you hear under it waits the same time, so the two match.">
-            <option value="auto">Auto: waits for the voice</option>
-            <option value="off">On time: does not wait</option>
-            <option value="1">1 s</option>
-            <option value="2">2 s</option>
-            <option value="3">3 s</option>
-            <option value="4">4 s</option>
-            <option value="5">5 s</option>
+          <select id="liveSync" style="flex:1;" title="The first time through, the voice runs a few seconds behind the picture. Holding the original back keeps the two together. Where the voice was kept, both play on time.">
+            <option value="auto">Wait for the voice</option>
+            <option value="off">Stay with the picture</option>
+            <option value="1">Wait 1 s</option>
+            <option value="2">Wait 2 s</option>
+            <option value="3">Wait 3 s</option>
+            <option value="4">Wait 4 s</option>
+            <option value="5">Wait 5 s</option>
           </select>
         </div>
         <div class="row liverow">
@@ -673,6 +696,10 @@
           <label class="switch"><input type="checkbox" id="liveText" /><span class="slider"></span></label>
           <label for="liveText">Show the voice's words on the video</label>
           <span class="info" title="On: while Live speaks, the translated line on the video is what the voice says, so you read what you hear. Off: the video keeps its timed subtitles and their translation, which can use other words than the voice. In Original only, the video's captions always stay.">i</span>
+        </div>
+        <div class="row liverow" id="liveKeptRow" hidden>
+          <span class="hint" id="liveKeptText" style="flex:1;"></span>
+          <button class="linkbtn" id="liveKeptForget" title="Delete the voice kept for this video. The next viewing asks Google again.">Forget it</button>
         </div>
         <div id="liveNote" class="livenote" hidden>
           <span class="hint">What it was told for this video</span>
@@ -767,7 +794,7 @@
     <div id="filmModeBox">
     <section>
       <details class="customize" id="dubFold" name="subFolds">
-        <summary>Film mode <span class="hint">a voice reads the subtitles · about $0.80 per 2 h</span></summary>
+        <summary>Read the subtitles aloud <span class="hint">a voice says each line on time · about $0.80 per 2 h</span></summary>
       <div class="row" style="margin-top:9px;">
         <label class="switch"><input type="checkbox" id="dubEnabled" /><span class="slider"></span></label>
         <label for="dubEnabled">Speak the subtitles on time</label>
