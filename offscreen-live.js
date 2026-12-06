@@ -270,7 +270,7 @@ function connectLive() {
       // without waiting for turns") — a video never stops talking, so honoring
       // interrupted here deleted every scheduled chunk: 25s of voice counted,
       // zero heard. Ignore it for translate models.
-      if (!lvIsTranslate) { clearLiveAudio(); lvTurn = { orig: "", out: "" }; }
+      if (!lvIsTranslate) { clearLiveAudio(); lvTurn = { orig: "", out: "" }; if (kv) { kv.line = null; kv.outFrom = 0; kv.origFrom = 0; } }
     }
     const parts = (sc.modelTurn && sc.modelTurn.parts) || [];
     for (const p of parts) {
@@ -526,7 +526,7 @@ function displayPage(s, cap) {
 }
 
 function sendLiveText(final) {
-  if (Date.now() < lvSeekMuteUntil) { lvTurn = { orig: "", out: "" }; if (kv) kv.line = null; return; } // the old spot's words
+  if (Date.now() < lvSeekMuteUntil) { lvTurn = { orig: "", out: "" }; if (kv) { kv.line = null; kv.outFrom = 0; kv.origFrom = 0; } return; } // the old spot's words
   if (final) kvLineDone();
   // The spoken line goes whole (up to a long page): the video's row pages it by its own width at clause ends
   // (content/common.js liveFitStep). Cut here at 90 characters too, two pagers left a word or two alone on a
@@ -595,7 +595,7 @@ function kvBegin() {
     hist: [], onsets: [], cut: LV.cutter(), prev: null, textFrom: 0,
     ranges: { open: null, done: [] }, rangesDirty: false, rangesSavedAt: 0,
     items: [], decoded: new Map(), loading: new Set(), playing: new Map(), started: new Set(), round: 0,
-    placed: [], line: null, pendLines: [], lines: [], linesDirty: false, linesRev: 0, keptSig: "",
+    placed: [], line: null, pendLines: [], lines: [], linesDirty: false, linesRev: 0, keptSig: "", outFrom: 0, origFrom: 0,
     shift: 0, covered: false, coveredSince: 0, rec: false, epoch: -1, paused: true, tick: 0, putQ: Promise.resolve(),
   };
   kv.tick = setInterval(kvDecide, 100);
@@ -608,6 +608,7 @@ function kvEnd() {
   kvStopAll();
   const u = k.cut.flush();
   if (u) kvStore(u, k);
+  kvLineDone(true); // Live stopped mid-turn: what was said so far is kept too
   kvSaveRanges(k, true);
   kv = null;
 }
@@ -645,6 +646,10 @@ function kvClock(m) {
 // A seek: the voice queued for the old spot stops, its words and half-built line are dropped, and for about one
 // lag nothing more from the old spot reaches the speaker or the screen. The tab cleared its lines itself.
 function kvSeeked() {
+  // What the old spot said up to the seek is kept, not dropped: the sentence of voice still open is closed (else
+  // the new spot's voice would be added to it), and the words so far become a line at once (a rewind of a few
+  // seconds lands on them). A long turn used to vanish here whole, and a rewind found no words.
+  if (kv && !kv.off) { const u = kv.cut.flush(); if (u) kvStore(u, kv); kvLineDone(true); kvResolveLines(kv); }
   clearLiveAudio();
   lvTurn = { orig: "", out: "" };
   clearTimeout(lvPartialT); lvPartialT = 0; clearTimeout(lvFlushT); lvFlushT = 0;
@@ -804,26 +809,43 @@ function kvPiece(f, ms, voiced) {
 function kvText() {
   const k = kv;
   if (!k || k.off) return;
+  if (lvTurn.out.length < k.outFrom || lvTurn.orig.length < k.origFrom) { k.outFrom = 0; k.origFrom = 0; } // a new turn began
   if (!k.line) k.line = { firstWall: wallNow(), lastWall: 0, text: "" };
-  k.line.text = lvTurn.out; k.line.orig = lvTurn.orig;
+  const out = lvTurn.out.slice(k.outFrom), orig = lvTurn.orig.slice(k.origFrom);
+  k.line.text = out; k.line.orig = orig;
+  // A turn ends only at a pause in speech; in a talk or a film that can be minutes. It is kept in pieces as it
+  // grows (shared/livevoice.js pieceCut, at a settled sentence end), so a rewind finds its words.
+  const c = LV.pieceCut(out, orig);
+  if (c) {
+    const now = wallNow();
+    k.pendLines.push({ firstWall: k.line.firstWall, lastWall: now, text: out.slice(0, c.out).trim(), orig: orig.slice(0, c.orig).trim() });
+    k.outFrom += c.out; k.origFrom += c.orig;
+    k.line = { firstWall: now, lastWall: 0, text: out.slice(c.out), orig: orig.slice(c.orig) };
+  }
   if (!k.cut.open()) return;
   if (lvTurn.out.length < k.textFrom) k.textFrom = 0; // a new turn began
   k.cut.text(lvTurn.out.slice(k.textFrom).trim());
 }
 
-// A turn of the transcript finished (sendLiveText final): it waits until its sentences are placed.
-function kvLineDone() {
+// A turn of the transcript finished (sendLiveText final), or a seek or a stop cut it (ready: its voice is closed
+// already, no need to wait): the rest of it after the pieces kept so far waits until its sentences are placed.
+function kvLineDone(ready) {
   const k = kv;
-  if (!k || k.off || !k.line) return;
-  k.line.lastWall = wallNow(); k.line.text = String(lvTurn.out || "").trim(); k.line.orig = String(lvTurn.orig || "").trim();
-  if (k.line.text) k.pendLines.push(k.line);
-  k.line = null;
+  if (!k || k.off) return;
+  const l = k.line;
+  const out = String(lvTurn.out || "").slice(k.outFrom).trim(), orig = String(lvTurn.orig || "").slice(k.origFrom).trim();
+  k.line = null; k.outFrom = 0; k.origFrom = 0;
+  if (ready) for (const p of k.pendLines) p.ready = true; // the voice is closed: earlier pieces first, in order
+  if (!l || !out) return;
+  l.lastWall = wallNow(); l.text = out; l.orig = orig;
+  if (ready) l.ready = true;
+  k.pendLines.push(l);
 }
 function kvResolveLines(k) {
   if (!k.pendLines.length) return;
   const now = wallNow();
   k.pendLines = k.pendLines.filter((l) => {
-    if (now - l.lastWall < 3000) return true; // its last sentence may still be closing
+    if (!l.ready && now - l.lastWall < 3000) return true; // its last sentence may still be closing
     const span = LV.spanOf(k.placed, l);
     if (span && span.base === k.base) { k.lines = LV.mergeLines(k.lines, { v: span.v, end: span.end, text: l.text.slice(0, 1000), orig: (l.orig || "").slice(0, 1000) }); k.linesDirty = true; k.linesRev++; }
     return false;

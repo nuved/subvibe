@@ -254,14 +254,44 @@
     return out.filter((c) => c.endMs > c.startMs);
   }
   // Which kept sentences a finished line spans: those whose voice began between the line's first words
-  // (with 2.5 s of slack: the words can trail the voice) and its end.
+  // (with 2.5 s of slack: the words can trail the voice) and its end. A sentence belongs to one line only (the
+  // first to claim it): pieces of one long turn sit back to back, and overlapping spans would make the next
+  // piece replace the one before (mergeLines).
   function spanOf(placed, line) {
-    const hit = placed.filter((u) => u.firstWall >= line.firstWall - 2500 && u.firstWall <= line.lastWall + 500);
+    const hit = placed.filter((u) => !u.claimed && u.firstWall >= line.firstWall - 2500 && u.firstWall <= line.lastWall + 500);
     if (!hit.length) return null;
+    for (const u of hit) u.claimed = true;
     return { v: Math.min(...hit.map((u) => u.v)), end: Math.max(...hit.map((u) => u.v + u.ms)), base: hit[0].base };
+  }
+  // Where to cut a growing turn into a kept piece (Google ends a turn only at a pause, and in a talk or a film
+  // that can be minutes; a seek used to throw the whole turn away, so a rewind found no words). Cut after the
+  // last sentence end of the voice's words that is at least 40 characters behind their end (settled: the
+  // model revises only the last words) once 160 characters have gathered; at a clause or word end past 400.
+  // The spoken words are cut after as many sentences, or at the same share when they have fewer.
+  // → {out, orig}: character counts to take from each, or null (not yet).
+  function pieceCut(out, orig) {
+    out = String(out || ""); orig = String(orig || "");
+    if (out.length < 160) return null;
+    const ends = (txt, re) => { const r = []; const m = new RegExp(re.source + "(?=\\s)", "g"); let x; while ((x = m.exec(txt))) r.push(x.index + x[0].length); return r; };
+    const SENT = /[.!?\u061f\u3002\u2026]["'\u201d\u00bb)\]]*/, CLAUSE = /[,;:\u060c\u061b\u3001]["'\u201d\u00bb)\]]*/;
+    const lim = out.length - 40;
+    const s = ends(out, SENT).filter((p) => p >= 120 && p <= lim);
+    let p = s.length ? s[s.length - 1] : 0, nSent = 0;
+    if (!p && out.length >= 400) {
+      const c = ends(out, CLAUSE).filter((q) => q >= 200 && q <= lim);
+      p = c.length ? c[c.length - 1] : out.lastIndexOf(" ", lim);
+      if (p < 120) p = 0;
+    }
+    if (!p) return null;
+    nSent = ends(out.slice(0, p) + " ", SENT).length;
+    const os = ends(orig + " ", SENT);
+    let q;
+    if (nSent && os.length >= nSent) q = os[nSent - 1];
+    else { q = Math.round((p / out.length) * orig.length); const sp = orig.indexOf(" ", q); q = sp < 0 ? orig.length : sp; }
+    return { out: p, orig: Math.min(q, orig.length) };
   }
   // A new line replaces kept lines it overlaps (the same speech heard again).
   const mergeLines = (lines, l) => lines.filter((x) => x.end <= l.v || x.v >= l.end).concat(l).sort((a, b) => a.v - b.v);
 
-  g.SV_LIVEVOICE = { pages, cutAt, cuesOf, spanOf, mergeLines, SEEK_JUMP_MS, GAP_MS, COVER_EDGE_MS, SHIFT_MAX_S, predict, ingest, sampleAt, videoAt, cutter, pair, place, mergeRanges, growRange, allRanges, covered, inRanges, due, clampShift, prefix, keyOf, vOfKey, replaced };
+  g.SV_LIVEVOICE = { pages, cutAt, cuesOf, spanOf, pieceCut, mergeLines, SEEK_JUMP_MS, GAP_MS, COVER_EDGE_MS, SHIFT_MAX_S, predict, ingest, sampleAt, videoAt, cutter, pair, place, mergeRanges, growRange, allRanges, covered, inRanges, due, clampShift, prefix, keyOf, vOfKey, replaced };
 })(globalThis);
