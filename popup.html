@@ -695,11 +695,7 @@
           <label for="liveBrief">Tell the interpreter about the video</label>
           <span class="info" title="Before Live starts, the translator is told the video's title, your kept names and terms, and, where the video has captions, the names and terms heard in it, so they come out right. Reading the captions is one small request on your Gemini key (about $0.001 a video, shown in Activity). Needs Gemini 4 Live Translate.">i</span>
         </div>
-        <div class="row liverow">
-          <label class="switch"><input type="checkbox" id="liveText" /><span class="slider"></span></label>
-          <label for="liveText">Show the voice's words on the video</label>
-          <span class="info" title="On: while Live speaks, the translated line on the video is what the voice says, so you read what you hear. Off: the video keeps its timed subtitles and their translation, which can use other words than the voice. In Original only, the video's captions always stay.">i</span>
-        </div>
+
         <div class="row liverow" id="liveKeptRow" hidden>
           <span class="hint" id="liveKeptText" style="flex:1;"></span>
           <button class="linkbtn" id="liveKeptForget" title="Delete the voice kept for this video. The next viewing asks Google again.">Forget it</button>
@@ -730,31 +726,24 @@
       <button type="button" class="segopt" data-mode="translate"><b>Translate</b><small id="modeTransSub">translation on the video</small></button>
     </div>
     <div class="hint" id="subModeHint" style="margin-top:7px;"></div>
+    <div class="row" id="liveWordsRow" hidden>
+          <label class="switch"><input type="checkbox" id="liveText" /><span class="slider"></span></label>
+          <label for="liveText">Show the voice's words on the video</label>
+          <span class="info" title="On: while Live speaks, the translated line on the video is what the voice says, so you read what you hear. Off: the video keeps its timed subtitles and their translation, which can use other words than the voice. In Original only, the video's captions always stay.">i</span>
+        </div>
   </section>
 
   <!-- Everything translation-specific: hidden unless the mode is Translate. -->
   <div id="translateOnly">
 
-  <!-- Translation engine -->
-  <section>
+  <!-- Who translates the subtitles: one line here; the picker itself is set once, on the gear page
+       (operator 2026-12-06: the engine and four model buttons under a running Live did nothing there). -->
+  <section id="engineSection">
     <div class="row" style="margin-top:0;">
-      <span class="rowlbl">Translation engine</span>
-      <select id="translationProvider" style="flex:1;">
-        <option value="openai">OpenAI GPT-6 Luna (cheapest)</option>
-        <option value="claude">Claude (Anthropic API key)</option>
-        <option value="claude-cli">Claude Code (your Claude subscription)</option>
-      </select>
+      <span class="hint" id="engineLine" style="flex:1;"></span>
+      <button type="button" class="linkbtn" id="engineChange">Change</button>
     </div>
     <div id="translationProviderWarn" class="selwarn" hidden></div>
-    <div class="row" id="claudeModelRow">
-      <span class="rowlbl">Claude model</span>
-      <div class="seg2" role="radiogroup" aria-label="Claude model">
-        <button type="button" class="segopt" data-model="claude-haiku-5-5"><b>Haiku 5.5</b><small>fastest, cheapest</small></button>
-        <button type="button" class="segopt" data-model="claude-sonnet-5-5"><b>Sonnet 5.5</b><small>quick and good</small></button>
-        <button type="button" class="segopt" data-model="claude-opus-5-5"><b>Opus 5.5</b><small>strong</small></button>
-        <button type="button" class="segopt" data-model="claude-fable-5-2"><b>Fable 5.2</b><small>most capable, slowest</small></button>
-      </div>
-    </div>
   </section>
 
   <!-- API keys live in their own "Keys" tab now (last tab). -->
@@ -1065,6 +1054,27 @@
       </div>
     </div>
     <a href="welcome.html" class="openWelcome setuplink" style="text-align:left;">Setup guide: language, keys, where to click →</a>
+  </section>
+  <!-- Subtitle translator (moved from the Subtitles tab 2026-12-06). -->
+  <section id="translatorSection">
+    <div class="lbl">Subtitle translator <span class="hint">writes the subtitles; Live has its own voice and words</span></div>
+    <div class="row">
+      <span class="rowlbl">Engine</span>
+      <select id="translationProvider" style="flex:1;">
+        <option value="openai">OpenAI GPT-6 Luna (cheapest)</option>
+        <option value="claude">Claude (Anthropic API key)</option>
+        <option value="claude-cli">Claude Code (your Claude subscription)</option>
+      </select>
+    </div>
+    <div class="row" id="claudeModelRow">
+      <span class="rowlbl">Claude model</span>
+      <div class="seg2" role="radiogroup" aria-label="Claude model">
+        <button type="button" class="segopt" data-model="claude-haiku-5-5"><b>Haiku 5.5</b><small>fastest, cheapest</small></button>
+        <button type="button" class="segopt" data-model="claude-sonnet-5-5"><b>Sonnet 5.5</b><small>quick and good</small></button>
+        <button type="button" class="segopt" data-model="claude-opus-5-5"><b>Opus 5.5</b><small>strong</small></button>
+        <button type="button" class="segopt" data-model="claude-fable-5-2"><b>Fable 5.2</b><small>most capable, slowest</small></button>
+      </div>
+    </div>
   </section>
   <!-- API keys — one place for every provider's key. The Dub and Translate tabs
        point here when the key their feature needs is missing. -->

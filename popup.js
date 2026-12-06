@@ -515,6 +515,19 @@ function liveSentence(s) {
   if (s.heard > 0 && s.secs >= 10) return "Google hears the video but has said nothing in " + lang + ". If the video is already in " + lang + ", pick another language above.";
   return "Listening. The " + lang + " voice starts a few seconds in.";
 }
+// One line on the Subtitles tab says who translates; the picker is on the gear page.
+function renderEngineLine() {
+  const line = el("engineLine"); if (!line) return;
+  const sel = el("translationProvider"), prov = sel.value;
+  const anyKey = TRANSLATION_OPTIONS.some(([v]) => el(ENGINE_KEY[v]) && el(ENGINE_KEY[v]).value.trim());
+  line.closest(".row").hidden = !anyKey; // no key: the warning under it says what to do
+  const who = prov === "openai" ? "OpenAI GPT-6 Luna" : (prov === "claude-cli" ? "Claude Code, " : "Claude ") + (CLAUDE_LABEL[claudeModelNow()] || "");
+  line.textContent = "Translated by " + who.trim() + ".";
+}
+el("engineChange").addEventListener("click", () => {
+  selectTab("keys"); chrome.storage.local.set({ uiTab: "keys" });
+  el("translatorSection").scrollIntoView({ block: "start" });
+});
 el("translationProvider").addEventListener("change", () => {
   setTimeout(renderMode, 0); // the mode hint names who pays
   persist({ translationProvider: el("translationProvider").value });
@@ -531,6 +544,7 @@ function updateClaudeModelUI() {
   const row = el("claudeModelRow");
   row.hidden = !isClaude; // four greyed-out buttons told an OpenAI user nothing
   for (const b of row.querySelectorAll(".segopt")) b.classList.toggle("on", b.dataset.model === claudeModelNow());
+  renderEngineLine();
 }
 for (const b of document.querySelectorAll("#claudeModelRow .segopt")) {
   b.addEventListener("click", () => { state.claudeModel = b.dataset.model; persist({ claudeModel: state.claudeModel }); updateClaudeModelUI(); if (el("translationProvider").value === "claude" && el("anthropicKey").value.trim()) runKeyCheck("claude", false); });
@@ -566,7 +580,13 @@ function renderMode() {
   // The engine, the model and the translation options only matter when something is translated: in Translate, or in
   // Original with the story board on (it translates for the board). Original with the board off translates nothing,
   // so a model picker there asked for a choice that did nothing (operator, 2026-12-06).
-  el("translateOnly").hidden = mode === "off" || (mode === "original" && state.storyBoard === false);
+  let liveHere = false; try { liveHere = liveRunning && liveIsMine; } catch (e) {} // declared further down; renderMode can run first
+  const liveWords = !el("liveText") || el("liveText").checked;
+  // While Live's words are the line, nothing here acts (operator, 2026-12-06): no translator line, no options.
+  el("translateOnly").hidden = mode === "off" || (mode === "original" && state.storyBoard === false) || (liveHere && mode === "translate" && liveWords);
+  // The one subtitle choice that matters while Live runs: its words, or the timed subtitles.
+  el("liveWordsRow").hidden = !(liveHere && mode === "translate");
+  try { renderEngineLine(); } catch (e) {} // its helpers are declared further down; it runs again once they are
   // Name the language and who pays, so "Original" can't be mistaken for "translated" (operator 2026-11-13).
   const lang = (langMeta((state.targets && state.targets[0]) || "en") || [])[1] || "your language";
   const prov = el("translationProvider").value;
@@ -576,8 +596,6 @@ function renderMode() {
   el("modeOrigSub").textContent = "no " + lang + " on the video";
   // While Live runs on this tab, who writes the line changes; say so in the place that names who pays (operator,
   // 2026-12-06: "it isn't clear ... I want to be sure we don't send requests to Claude any more").
-  let liveHere = false; try { liveHere = liveRunning && liveIsMine; } catch (e) {} // declared further down; renderMode can run first
-  const liveWords = !el("liveText") || el("liveText").checked;
   const engineName = prov === "openai" ? "OpenAI" : "Claude";
   el("subModeHint").textContent =
     liveHere && mode === "translate" && liveWords
