@@ -115,6 +115,12 @@
     return null;
   }
   function send(msg) {
+    // While Live runs and its transcript is the translated line (liveOwnsText), the voice's own words are on
+    // screen: no subtitle line goes to the text engine (Claude or OpenAI), whatever path asks. Starting Live
+    // already tears the engine down; this stops a request a racing path could still make (operator,
+    // 2026-12-06: paying twice, and a written line that doesn't match the voice). The promise is left
+    // pending on purpose: an empty reply would be cached as the "translation".
+    if (msg && msg.type === "TRANSLATE" && liveMode && liveOwnsText) { dbgSub.liveHeld = (dbgSub.liveHeld || 0) + 1; return new Promise(() => {}); }
     return new Promise((resolve) => {
       if (!extAlive()) { resolve({ error: "SubVibe was reloaded — refresh the tab.", dead: true }); return; }
       try {
@@ -4343,6 +4349,7 @@
       "intercepted:  " + (interceptedCues ? interceptedCues.length + " cues " + (interceptedClipId === currentClipId() ? "(clip ok)" : "(CLIP MISMATCH)") : "none held"),
       "starts: " + dbgSub.starts + (dbgSub.hold ? "  " + dbgSub.hold : "") + "  getAllCues: " + (dbgSub.inter || "—"),
       "last start:   " + (dbgSub.adopt || "—"),
+      liveMode ? "live: " + (liveOwnsText ? "the voice's words are the line; translations held back: " + (dbgSub.liveHeld || 0) : "voice over the timed subtitles") : null,
       dbgSub.stale ? "superseded:   " + dbgSub.stale : null,
     ].filter(Boolean).join("\n");
   }, 1000);

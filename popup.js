@@ -574,8 +574,19 @@ function renderMode() {
   el("modeTransSub").textContent = lang + " on the video";
   renderBigLine(lang);
   el("modeOrigSub").textContent = "no " + lang + " on the video";
+  // While Live runs on this tab, who writes the line changes; say so in the place that names who pays (operator,
+  // 2026-12-06: "it isn't clear ... I want to be sure we don't send requests to Claude any more").
+  let liveHere = false; try { liveHere = liveRunning && liveIsMine; } catch (e) {} // declared further down; renderMode can run first
+  const liveWords = !el("liveText") || el("liveText").checked;
+  const engineName = prov === "openai" ? "OpenAI" : "Claude";
   el("subModeHint").textContent =
-    mode === "off" ? "SubVibe subtitles are off. The voice button above still works on its own."
+    liveHere && mode === "translate" && liveWords
+      ? "While Live runs, the " + lang + " line is the voice's own words from Google, so they match. Nothing is sent to " + engineName + "."
+    : liveHere && mode === "translate"
+      ? "While Live runs, the timed " + lang + " lines still come from " + engineName + " (Live settings: the voice's words are off), so they may not match the voice."
+    : liveHere && mode === "original" && state.storyBoard !== false
+      ? "While Live runs, the video shows the spoken line; the board's " + lang + " still comes from " + engineName + ", paid by " + payer + "."
+    : mode === "off" ? "SubVibe subtitles are off. The voice button above still works on its own."
     : mode === "original" ? (state.storyBoard === false
         ? "The video shows only the spoken line, and nothing is translated. Pick Translate to see " + lang + " on the video."
         : "The video shows only the spoken line. " + lang + " appears only on the story board beside the video, paid by " + payer + ". Pick Translate to see it on the video.")
@@ -607,7 +618,7 @@ el("storyBoard").addEventListener("change", () => { state.storyBoard = el("story
 el("communityTips").addEventListener("change", () => { const on = el("communityTips").checked; persist({ communityTips: on }); if (on) chrome.storage.local.get("communityToken").then((r) => { if (!r.communityToken) send({ type: "COMMUNITY_CHECK" }); }); }); // yes → the one-time human check, unless already passed
 // Sync applies to a running session at once: the capture page hears LIVE_SYNC directly.
 el("liveBrief").addEventListener("change", () => persist({ liveBrief: el("liveBrief").checked }));
-el("liveText").addEventListener("change", () => persist({ liveText: el("liveText").checked }));
+el("liveText").addEventListener("change", () => { persist({ liveText: el("liveText").checked }); renderMode(); });
 // The note Live gave the interpreter for this session, word for word (background liveNote); "" hides it.
 function liveNoteShow(text) { el("liveNote").hidden = !text; el("liveNoteText").textContent = text || ""; }
 // Live's own original volume (it borrowed Film mode's slider, greyed out whenever Film mode was off).
@@ -1023,7 +1034,9 @@ function liveWordingRefresh() { // after the language changes while nothing runs
   updateLivePerm();
 }
 function liveUI(running, statusText, isErr) {
+  const was = liveRunning;
   liveRunning = !!running;
+  if (was !== liveRunning) renderMode(); // the mode hint says who writes the line while Live runs
   if (el("livePerm")) el("livePerm").hidden = liveRunning; // the reassurance is for before the press
   const b = el("liveBtn");
   b.classList.toggle("live-on", liveRunning);
