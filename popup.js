@@ -276,7 +276,7 @@ function updateFoldSummaries() {
   txt("hlVal", el("karaokeHl").checked ? ((HL_STYLES[state.karaokeStyle || "classic"] || {}).label || "on") : "off");
   txt("linesVal", el("showOriginal").checked ? "both lines · " + (state.bigLine === "tr" ? lang : "spoken line") + " big" : lang + " only");
   const posTxt = { bottom: "bottom", top: "top", auto: "smart", custom: "dragged" }[el("position").value] || "";
-  const off = parseFloat(el("syncInput").value) || 0;
+  const off = parseFloat(String(el("syncInput").value || "").replace(",", ".")) || 0;
   txt("timeVal", [posTxt, off ? fmtSync(off) : ""].filter(Boolean).join(" · "));
 }
 
@@ -1284,6 +1284,12 @@ function liveKeptUI(kept) {
   const box = el("liveVoiceSync");
   if (kept && typeof kept.keptSecs === "number") liveKeptSecs = kept.keptSecs;
   box.hidden = !(liveRunning && kept && kept.keptSecs > 0);
+  // The nudge moves only the kept voice. While Live speaks as it hears (a part never heard), it waits, dimmed,
+  // with a line that says how to reach the kept voice; it stays in place so the card doesn't jump.
+  const idle = !box.hidden && !kept.on;
+  box.classList.toggle("idle", idle);
+  el("lvShiftHint").hidden = !idle;
+  el("lvShiftReset").hidden = idle;
   if (!box.hidden && document.activeElement !== el("lvShiftInput")) el("lvShiftInput").value = (+state.liveVoiceShift || 0).toFixed(1);
   const m = liveKeptSecs ? Math.max(1, Math.round(liveKeptSecs / 60)) : 0;
   el("liveKeptRow").hidden = !m;
@@ -1297,7 +1303,7 @@ function setVoiceShift(v) {
 }
 el("lvShiftBack").addEventListener("click", () => setVoiceShift((+state.liveVoiceShift || 0) - 0.1));
 el("lvShiftFwd").addEventListener("click", () => setVoiceShift((+state.liveVoiceShift || 0) + 0.1));
-el("lvShiftInput").addEventListener("change", () => setVoiceShift(parseFloat(el("lvShiftInput").value)));
+el("lvShiftInput").addEventListener("change", () => setVoiceShift(parseSecs(el("lvShiftInput").value)));
 el("lvShiftReset").addEventListener("click", () => setVoiceShift(0));
 el("liveKeptForget").addEventListener("click", () => {
   if (!clipBase) return;
@@ -1315,13 +1321,16 @@ async function liveKeptLoad() {
 // + = later); the STORED syncOffset is the engine's look-ahead where positive
 // means earlier. The sign flips only at this UI boundary, so every stored /
 // per-clip value keeps its exact engine meaning.
+// Typed seconds: "0,5" (a comma keyboard) counts as 0.5. The boxes are text, so the browser's locale
+// can't show "0,0" in one and "0.0s" on the reset button under it.
+const parseSecs = (v) => parseFloat(String(v || "").trim().replace(",", ".")) || 0;
 function setSyncFromShown(shown) {
   const stored = Math.max(-15, Math.min(15, Math.round(-shown * 100) / 100));
   state.syncOffset = stored;
   el("syncInput").value = (-stored).toFixed(2);
   saveSetting({ syncOffset: stored });
 }
-const shownSync = () => parseFloat(el("syncInput").value) || 0;
+const shownSync = () => parseSecs(el("syncInput").value);
 el("syncBack").addEventListener("click", () => setSyncFromShown(shownSync() - 0.25));
 el("syncFwd").addEventListener("click", () => setSyncFromShown(shownSync() + 0.25));
 el("syncInput").addEventListener("change", () => setSyncFromShown(shownSync()));

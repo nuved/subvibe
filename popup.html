@@ -476,9 +476,12 @@
     /* sync dock: − / typed delay / + with a reset underneath (− earlier, + later) */
     .syncdock { margin-top: 7px; }
     .voicedock { margin: 4px 0 0; }
-    .voicedock .syncval input { padding-top: 7px; padding-bottom: 7px; } /* the card's controls are 33 px tall */
+    .syncval input { height: 35px; box-sizing: border-box; }
+    .voicedock .syncval input { height: 33px; } /* the card's controls are 33 px tall */
     .voicedock .syncreset { margin-top: 4px; }
     #liveKeptForget { min-height: 24px; }
+    .voicedock.idle .syncrow { opacity: .5; }
+    .voicehint { text-align: center; margin: 6px 0 0; }
     .synclbls { display: flex; justify-content: space-between; color: var(--text2); font-size: 11px; font-weight: 600; margin: 0 2px 5px; }
     .syncrow { display: flex; align-items: center; gap: 7px; }
     .syncrow .syncbtn { flex: none; padding: 8px 11px; background: var(--panel); color: var(--text); border: 1px solid var(--border); font-weight: 700; }
@@ -486,7 +489,6 @@
     .syncval { position: relative; flex: 1; }
     .syncval input { width: 100%; text-align: center; font-weight: 700;
       padding: 8px 26px 8px 11px; background: var(--panel); } /* same skin as .syncbtn */
-    .syncval input:focus { border-color: var(--text2); } /* soft gray ring, not the accent blue */
     .syncval input::-webkit-inner-spin-button, .syncval input::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
     .syncunit { position: absolute; right: 10px; top: 50%; transform: translateY(-50%);
       color: var(--muted); font-size: 11px; pointer-events: none; }
@@ -657,18 +659,19 @@
         <div class="syncrow">
           <button id="lvShiftBack" class="syncbtn" title="The kept voice 0.1 s earlier">−0.1s</button>
           <span class="syncval">
-            <input id="lvShiftInput" type="number" step="0.1" min="-3" max="3" placeholder="0.0" title="Move the kept voice, in seconds: negative is earlier, positive later. Saved for this video." />
+            <input id="lvShiftInput" type="text" inputmode="decimal" placeholder="0.0" title="Move the kept voice, in seconds: negative is earlier, positive later. Saved for this video." />
             <span class="syncunit">s</span>
           </span>
           <button id="lvShiftFwd" class="syncbtn" title="The kept voice 0.1 s later">+0.1s</button>
         </div>
         <button id="lvShiftReset" class="syncreset">↺ Reset to 0.0s</button>
+        <p class="hint voicehint" id="lvShiftHint" hidden>Moves the kept voice. Rewind a little to hear it.</p>
       </div>
       <details class="customize" id="liveSettingsFold">
         <summary>Live settings <span class="hint">sound · original · note</span></summary>
         <div class="row liverow">
           <span class="rowlbl">Sound source</span>
-          <select id="liveDevice" style="flex:1;" title="Pick your loopback device (e.g. BlackHole) to hear the tab's audio — shared with the audio-transcription fallback"></select>
+          <select id="liveDevice" style="flex:1;"></select>
         </div>
         <div class="row liverow">
           <span class="rowlbl">Original volume</span>
@@ -794,7 +797,7 @@
     <div id="filmModeBox">
     <section>
       <details class="customize" id="dubFold" name="subFolds">
-        <summary>Read the subtitles aloud <span class="hint">a voice says each line on time · about $0.80 per 2 h</span></summary>
+        <summary>Read the subtitles aloud <span class="hint">on time · about $0.80 per 2 h</span></summary>
       <div class="row" style="margin-top:9px;">
         <label class="switch"><input type="checkbox" id="dubEnabled" /><span class="slider"></span></label>
         <label for="dubEnabled">Speak the subtitles on time</label>
@@ -971,7 +974,7 @@
         <div class="syncrow">
           <button id="syncBack" class="syncbtn" title="Subtitles 0.25s earlier">−0.25s</button>
           <span class="syncval">
-            <input id="syncInput" type="number" step="0.25" min="-15" max="15" placeholder="0.00" title="Subtitle delay in seconds — negative shows them earlier, positive later. Type a value like -1.5 or 8" />
+            <input id="syncInput" type="text" inputmode="decimal" placeholder="0.00" title="Subtitle delay in seconds — negative shows them earlier, positive later. Type a value like -1.5 or 8" />
             <span class="syncunit">s</span>
           </span>
           <button id="syncFwd" class="syncbtn" title="Subtitles 0.25s later">+0.25s</button>
