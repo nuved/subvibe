@@ -93,8 +93,6 @@
    reads the same way; when it reads the other way (German over Persian) it stays centred, because two
    lines starting at opposite edges looked scattered. A dragged line keeps its own centre. */
 #copilot-subs.copilot-live .copilot-subs__line { white-space: nowrap; max-width: min(86%, 30em); }
-/* Paused: the whole lines, wrapping, to read (content/common.js liveShow). */
-#copilot-subs.copilot-live.sv-paused .copilot-subs__line { white-space: normal; max-width: min(86%, 34em); }
 #copilot-subs.copilot-live:not(.copilot-pos-custom):not(.copilot-style-banner) .copilot-subs__line.sv-anchored[dir="ltr"] {
   margin-left: calc(50% - min(43%, 15em)); margin-right: auto; text-align: start;
 }

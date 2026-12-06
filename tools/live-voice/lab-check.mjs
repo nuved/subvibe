@@ -63,6 +63,17 @@ try {
     out.c = { starts: out.starts.splice(0) };
     await play(30000, 1000);             // a part never heard: Google again
     out.d = { connects: out.connects, covered: kv.covered };
+    // The video pauses on a part never heard: the voice's output waits and the words arriving are held until play.
+    ensureOut();
+    const vNow = Math.round(clock.v0 + (wallNow() - clock.w0));
+    kvClock({ base, live: false, vid: true, videoMs: vNow, rate: 1, paused: true, wall: wallNow(), shift: 0 });
+    await sleep(150);
+    lvSeekMuteUntil = 0; lvTurn = { orig: "Hallo", out: "سلام" };
+    const n0 = out.texts.length; sendLiveText(true);
+    out.e = { ctxPaused: lvCtxOut.state, sentWhilePaused: out.texts.length - n0 };
+    kvClock({ base, live: false, vid: true, videoMs: vNow, rate: 1, paused: false, wall: wallNow(), shift: 0 });
+    await sleep(200);
+    out.e.ctxPlay = lvCtxOut.state; out.e.sentAfter = out.texts.slice(n0).map((t) => t.text);
     kvEnd();
     await chrome.runtime.sendMessage({ type: "AUDIO_DELETE", prefix: base + ":live:" });
     return out;
@@ -80,6 +91,8 @@ try {
   const t = r.a.texts;
   check("replay shows the kept line whole, page by page from 10.0 s", t.length >= 3 && t[0].text.startsWith("word0 ") && near(t[0].v, 10000, 150) && t[t.length - 1].text.endsWith("word29"), JSON.stringify(t.map((x) => x.v + ":" + x.text.split(" ")[0] + "…" + x.text.split(" ").pop())));
   check("replay shows the kept spoken line with it", t.length && t[0].orig === "Und weißt du, was mir gerade einfällt?", t.length ? JSON.stringify(t[0].orig) : "no line");
+  check("pause: the voice's output waits and no words reach the screen", r.e.ctxPaused === "suspended" && r.e.sentWhilePaused === 0, JSON.stringify(r.e));
+  check("play: the voice goes on and the held words show", r.e.ctxPlay === "running" && r.e.sentAfter.join() === "سلام", JSON.stringify(r.e));
   check("no page errors", !errs.length, errs.join(" | "));
 } finally {
   await ctx.close();

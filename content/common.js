@@ -4024,16 +4024,6 @@
     st.n = k;
     return { from: st.from, to: st.from + k, waiting: st.from + k < words.length };
   }
-  // The last sentences of a line, about cap characters, from a sentence start: what a paused video shows.
-  function liveTail(text, cap) {
-    text = String(text || "").trim();
-    if (text.length <= cap) return text;
-    const parts = text.match(/[^.!?\u061f\u3002\u2026]+[.!?\u061f\u3002\u2026]*["')\]]?\s*/g) || [text];
-    let out = "";
-    for (let i = parts.length - 1; i >= 0; i--) { if (out && parts[i].length + out.length > cap) break; out = parts[i] + out; }
-    if (out.length > cap) { out = out.slice(out.length - cap); const sp = out.indexOf(" "); if (sp > 0) out = "… " + out.slice(sp + 1); }
-    return out.trim();
-  }
   // LIVE-FIT-END
   const liveFit = { __orig: { src: "", from: 0, n: 0 }, __live: { src: "", from: 0, n: 0 } };
   let liveFitT = 0;
@@ -4084,7 +4074,7 @@
   function liveSungTick(key) {
     const sg = liveSung[key];
     sg.t = 0;
-    if (!liveMode || livePausedShown) return; // paused: the lines are plain and whole
+    if (!liveMode || livePausedShown) return; // paused: the highlight waits (liveClockSend starts it again)
     if (sg.to < sg.total) { sg.to++; liveSungPaint(document.querySelector('#copilot-subs .copilot-subs__line[data-cs-key="' + key + '"]'), key); }
     if (sg.to < sg.total) sg.t = setTimeout(() => liveSungTick(key), liveSungPace(sg.total - sg.to));
   }
@@ -4097,24 +4087,16 @@
     const rows = overlay.querySelectorAll(".copilot-subs__line");
     const ro = rows[0], rt = rows[1];
     liveLast = { orig, out };
-    // Paused: time to read. Both lines show whole (the spoken one from its sentence start, wrapping to a second
-    // row), not the one-row window that follows the voice (operator, 2026-12-06: "I stopped the film and the
-    // German subtitle went away ... you can't understand, learn and practise like this").
-    const paused = livePausedNow();
-    overlay.classList.toggle("sv-paused", paused);
     // Subtitles "Off" means off here too: the voice goes on, nothing is written on the video.
     if (!settings.enabled) { rows.forEach((r) => (r.style.display = "none")); return; }
     let waiting = false; // words that did not fit the row yet
     if (ro) {
-      // As long as the translated page, a little more (German runs longer than Persian): not the whole turn, which
-      // wrapped to four rows under a one-row Persian line (operator, 2026-12-06).
-      if (settings.origWanted && orig && paused) { ro.style.display = "block"; ro.dir = isRTL(orig) ? "rtl" : "ltr"; setLineText(ro, liveTail(orig, Math.max(50, Math.round((out || "").length * 1.3)))); }
-      else if (settings.origWanted && orig) { ro.style.display = "block"; ro.dir = isRTL(orig) ? "rtl" : "ltr"; waiting = liveFitLine(ro, "__orig", orig) || waiting; }
+      if (settings.origWanted && orig) { ro.style.display = "block"; ro.dir = isRTL(orig) ? "rtl" : "ltr"; waiting = liveFitLine(ro, "__orig", orig) || waiting; }
       else ro.style.display = "none";
     }
     if (rt && out) {
       const shown = fixQ(out, settings.myLang || ""); rt.style.display = "block"; rt.dir = isRTL(shown) ? "rtl" : "ltr";
-      if (paused) setLineText(rt, shown); else waiting = liveFitLine(rt, "__live", shown, settings.karaokeHl !== false) || waiting;
+      waiting = liveFitLine(rt, "__live", shown, settings.karaokeHl !== false) || waiting;
     }
     // The big line is anchored at its start; the small one too when it reads the same way (overlay.css, .sv-anchored).
     if (ro && rt) {
@@ -4169,10 +4151,14 @@
     const own = v && v.currentTime * 1000 >= 50; // MSE players read ~0 here: the page-world clock then (playheadMs)
     const paused = own ? (v.paused || v.ended || v.readyState < 3) : mainClockMs != null ? mainClockPaused : !v || v.paused;
     const live = isLiveStream === true || !!(v && v.duration === Infinity);
-    // Paused or played again: redraw the lines (whole while paused, the following row while playing).
+    // Paused: the lines stay as they are, colours too (the capture page holds the words still coming; the operator,
+    // 2026-12-06, saw the line change and turn white on pause). The word highlight waits and goes on with play.
     const userPaused = own ? !!v.paused : mainClockMs != null ? !!mainClockPaused : !!(v && v.paused);
-    if (userPaused !== livePausedShown) { livePausedShown = userPaused; if (liveMode && liveLast) liveShow(liveLast.orig, liveLast.out); }
-    chrome.runtime.sendMessage({ type: "LIVE_CLOCK", base: clipBaseId(), live, videoMs: Math.round(playheadMs(v)), rate: (v && v.playbackRate) || 1, paused: !!paused, wall: performance.timeOrigin + performance.now(), shift: liveVoiceShift }).catch(() => {});
+    if (userPaused !== livePausedShown) {
+      livePausedShown = userPaused;
+      if (!userPaused && liveMode) for (const k of ["__orig", "__live"]) if (!liveSung[k].t && liveSung[k].to < liveSung[k].total) liveSung[k].t = setTimeout(() => liveSungTick(k), liveSungPace(liveSung[k].total - liveSung[k].to));
+    }
+    chrome.runtime.sendMessage({ type: "LIVE_CLOCK", vid: !!v, base: clipBaseId(), live, videoMs: Math.round(playheadMs(v)), rate: (v && v.playbackRate) || 1, paused: !!paused, wall: performance.timeOrigin + performance.now(), shift: liveVoiceShift }).catch(() => {});
   }
   // A jump: the lines on screen belong to the old spot. Clear them now; the capture page drops the old spot's
   // words still coming (offscreen-live.js kvSeeked) and the new spot's, or its kept line, fill in.

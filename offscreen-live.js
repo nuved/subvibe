@@ -19,6 +19,20 @@ let lvTurn = { orig: "", out: "" }, lvFlushT = 0, lvPartialT = 0;
 // After a seek, what the model still says was heard BEFORE it: about one lag of voice and words that belong to the
 // old spot. They are dropped until then (operator, 2026-12-06: after jumping, the line stuck and was out of sync).
 let lvSeekMuteUntil = 0;
+// The video paused (operator, 2026-12-06: "the moment I stop, a second or two of voice still plays and the line
+// changes"). The model still answers the audio it got just before the pause; that answer waits: both output
+// contexts (the voice, and the original held back by the DelayNode) are suspended and the words held, and play
+// picks them up where they stopped.
+let lvVidPaused = false, lvHeldText = null;
+function lvHoldForPause(paused) {
+  if (paused === lvVidPaused) return;
+  lvVidPaused = paused;
+  for (const c of [lvCtxOut, lvCtxPass]) if (c && c.state !== "closed") (paused ? c.suspend() : c.resume()).catch(() => {});
+  if (!paused && lvHeldText) {
+    const h = lvHeldText; lvHeldText = null;
+    chrome.runtime.sendMessage({ type: "LIVE_TEXT", original: h.orig, translated: h.out, partial: !h.final }).catch(() => {});
+  }
+}
 let lvChanMode = { orig: null, out: null }; // per-channel stream shape: null=unknown, "cum"=cumulative snapshots
 let lvDbgN = 0; // raw-chunk forensics counter (see the onmessage debug log)
 let lvStats = null, lvStatsT = 0; // popup-visible flow counters — no console spelunking
@@ -354,7 +368,8 @@ function startLivePipe() {
     // rate (a separate context), not the 16kHz upload rate, so the original
     // keeps its full quality.
     lvCtxPass = new AudioContext();
-    if (lvCtxPass.state === "suspended") lvCtxPass.resume().catch(() => {});
+    if (lvVidPaused) lvCtxPass.suspend().catch(() => {});
+    else if (lvCtxPass.state === "suspended") lvCtxPass.resume().catch(() => {});
     const pSrc = lvCtxPass.createMediaStreamSource(lvStream);
     const pGain = lvPassGain = lvCtxPass.createGain();
     pGain.gain.value = lvCfg.passVol;
@@ -408,7 +423,8 @@ function ensureOut() {
     lvCtxOut = new AudioContext({ sampleRate: 24000 });
     lvCursor = 0;
     // Belt and braces: a suspended context schedules silently forever.
-    if (lvCtxOut.state === "suspended") lvCtxOut.resume().catch(() => {});
+    if (lvVidPaused) lvCtxOut.suspend().catch(() => {}); // made during a pause: waits like the rest
+    else if (lvCtxOut.state === "suspended") lvCtxOut.resume().catch(() => {});
     lvLiveGain = lvCtxOut.createGain();
     lvLiveGain.connect(lvCtxOut.destination);
   }
@@ -519,6 +535,7 @@ function sendLiveText(final) {
   // While the kept voice plays, its own line is on screen (kvShowLine). The live session's last words from before
   // the rewind would alternate with it, a line flashing between two texts.
   if (kv && kv.covered) { if (final) lvTurn = { orig: "", out: "" }; return; }
+  if (lvVidPaused) { if (orig || out) lvHeldText = { orig, out, final }; if (final) lvTurn = { orig: "", out: "" }; return; }
   if (orig || out) chrome.runtime.sendMessage({ type: "LIVE_TEXT", original: orig, translated: out, partial: !final });
   if (final) lvTurn = { orig: "", out: "" };
 }
@@ -555,6 +572,7 @@ function liveStop(reason) {
   try { lvCtxOut && lvCtxOut.close(); } catch {}
   try { lvCtxPass && lvCtxPass.close(); } catch {}
   try { lvWs && lvWs.close(); } catch {}
+  lvVidPaused = false; lvHeldText = null;
   lvCtxIn = lvSrc = lvProc = lvCtxOut = lvCtxPass = lvWs = lvDelay = lvLiveGain = lvPassGain = null;
   if (lvStream) { lvStream.getTracks().forEach((t) => t.stop()); lvStream = null; }
   if (wasRunning || reason === "stopped") lvState(false, reason === "idle" ? "Auto-stopped — 5 min with no audio to translate. Press Start to resume." : null);
@@ -618,6 +636,7 @@ function kvClock(m) {
   const wall = Math.abs(wallNow() - +m.wall) > 250 ? wallNow() - 5 : +m.wall;
   const s = LV.ingest(kv.hist, { wall, videoMs: +m.videoMs, rate: +m.rate || 1, paused: !!m.paused, base: kv.base, rec: kv.rec }, wallNow());
   if (s.epoch !== kv.epoch && kv.epoch >= 0) kvSeeked(); // not the first clock of the session
+  if (m.vid !== false) lvHoldForPause(!!s.paused); // no video found on the page: never hold the voice for it
   if (s.epoch !== kv.epoch || s.paused !== kv.paused) { kv.epoch = s.epoch; kv.paused = s.paused; kvStopAll(); }
   for (const p of kv.playing.values()) { try { p.src.playbackRate.value = s.rate; } catch {} }
   kvDecide();
@@ -631,6 +650,7 @@ function kvSeeked() {
   clearTimeout(lvPartialT); lvPartialT = 0; clearTimeout(lvFlushT); lvFlushT = 0;
   lvSeekMuteUntil = Date.now() + Math.min(3500, Math.max(800, (lvLagMs || 1500) + 300));
   if (kv) { kv.line = null; kv.shownText = null; }
+  lvHeldText = null;
 }
 
 async function kvLoad(base) {
