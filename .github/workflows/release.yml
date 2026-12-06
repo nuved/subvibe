@@ -76,5 +76,5 @@ jobs:
             gh release upload "$GITHUB_REF_NAME" subvibe-*.zip subvibe-*.files.sha256 SHA256SUMS --clobber
             gh release edit "$GITHUB_REF_NAME" --notes-file notes.md
           else
-            gh release create "$GITHUB_REF_NAME" subvibe-*.zip subvibe-*.files.sha256 SHA256SUMS --title "SubVibe ${GITHUB_REF_NAME#v} · Mansoor" --notes-file notes.md
+            gh release create "$GITHUB_REF_NAME" subvibe-*.zip subvibe-*.files.sha256 SHA256SUMS --title "SubVibe $(V=${GITHUB_REF_NAME#v}; echo ${V%.0}) · Mansoor" --notes-file notes.md
           fi
