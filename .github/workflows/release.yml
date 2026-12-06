@@ -22,7 +22,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Check out the tagged source
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           fetch-depth: 0   # the whole history, so "is this tag on main" can be answered
 
@@ -46,7 +46,7 @@ jobs:
           test "v$V" = "$GITHUB_REF_NAME" || { echo "tag $GITHUB_REF_NAME but manifest.json says $V"; exit 1; }
 
       - name: Attest where the files come from
-        uses: actions/attest-build-provenance@v2
+        uses: actions/attest-build-provenance@v4
         with:
           subject-path: |
             subvibe-*.zip
@@ -76,5 +76,5 @@ jobs:
             gh release upload "$GITHUB_REF_NAME" subvibe-*.zip subvibe-*.files.sha256 SHA256SUMS --clobber
             gh release edit "$GITHUB_REF_NAME" --notes-file notes.md
           else
-            gh release create "$GITHUB_REF_NAME" subvibe-*.zip subvibe-*.files.sha256 SHA256SUMS --title "SubVibe ${GITHUB_REF_NAME#v} · Mansoor" --notes-file notes.md
+            gh release create "$GITHUB_REF_NAME" subvibe-*.zip subvibe-*.files.sha256 SHA256SUMS --title "SubVibe $(V=${GITHUB_REF_NAME#v}; echo ${V%.0}) · Mansoor" --notes-file notes.md
           fi
