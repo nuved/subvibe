@@ -31,12 +31,14 @@ jobs:
       - name: Reproducible (a second build of the same source is byte-identical)
         run: |
           V=$(python3 -c 'import json;print(json.load(open("manifest.json"))["version"])')
-          sha256sum subvibe-*.zip | tee first.sha256
-          mkdir again && SUBVIBE_OUT_DIR=again bash build.sh --store >/dev/null && SUBVIBE_OUT_DIR=again bash build.sh >/dev/null
-          cmp subvibe-store-v$V.zip again/subvibe-store-v$V.zip
-          cmp subvibe-v$V.zip again/subvibe-v$V.zip
+          sha256sum subvibe-*.zip
+          # The second build writes outside the checkout, so nothing new lands in the folder it packs.
+          A="$RUNNER_TEMP/again"; mkdir "$A"
+          SUBVIBE_OUT_DIR="$A" bash build.sh --store >/dev/null && SUBVIBE_OUT_DIR="$A" bash build.sh >/dev/null
+          cmp subvibe-store-v$V.zip "$A/subvibe-store-v$V.zip"
+          cmp subvibe-v$V.zip "$A/subvibe-v$V.zip"
       - name: The verifier accepts the store package, unpacked as Chrome installs it
         run: |
           V=$(python3 -c 'import json;print(json.load(open("manifest.json"))["version"])')
-          mkdir unpacked && unzip -q subvibe-store-v$V.zip -d unpacked
-          node tools/verify/verify.mjs --dir unpacked --ref subvibe-store-v$V.zip
+          U="$RUNNER_TEMP/unpacked"; mkdir "$U" && unzip -q subvibe-store-v$V.zip -d "$U"
+          node tools/verify/verify.mjs --dir "$U" --ref subvibe-store-v$V.zip
