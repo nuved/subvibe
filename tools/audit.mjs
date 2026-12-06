@@ -17,7 +17,7 @@ const warn = (n, d) => { warns++; console.log(`  ${C.yel}⚠ ${n}${C.rst}${d ? "
 
 function walk(dir, out = []) {
   for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
-    if (e.name.startsWith(".") || ["tools", "node_modules", "icons", "fonts"].includes(e.name)) continue; // dot-dirs (.git, MCP/session scratch) are never shipped
+    if (e.name.startsWith(".") || ["tools", "node_modules", "icons", "fonts", "build", "docs", "service", "dist"].includes(e.name) || /^subvibe-/.test(e.name)) continue; // dot-dirs (.git, MCP/session scratch), local builds and unpacked copies are never shipped
     const p = path.join(dir, e.name);
     if (e.isDirectory()) walk(p, out); else out.push(p);
   }
@@ -41,7 +41,7 @@ const secrets = files.filter((f) => secretRe.test(read(f)));
 secrets.length ? fail("Hardcoded secret/API key found", secrets.map(rel).join(", ")) : pass("No hardcoded secrets / API keys");
 
 // 3 — the BYOK key must never enter a content script (page context)
-const keyInContent = js.filter((f) => /[\\/]content[\\/]/.test(f) && /\bapiKey\b/i.test(read(f)));
+const keyInContent = js.filter((f) => /[\\/]content[\\/]/.test(f) && /\b(apiKey|geminiKey|anthropicKey)\b/.test(read(f)));
 keyInContent.length ? fail("API key referenced inside a content script (page-reachable!)", keyInContent.map(rel).join(", ")) : pass("API key never in a content script (page context)");
 
 // 4 — key must not be logged

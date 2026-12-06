@@ -25,6 +25,7 @@
       onMessage: { addListener() {} },
       sendMessage: (msg, cb) => {
         let r = { ok: true };
+        if (msg && msg.type === "KEY_STATUS") r = { gemini: !!settings.geminiKey, openai: !!settings.apiKey, anthropic: !!settings.anthropicKey }; // the worker answers yes/no, never the key
         if (msg && msg.type === "FETCH_SUBS") { window.__fetchCount++; r = { ok: true, status: 200, text: vtt }; }
         else if (msg && msg.type === "CACHE_GET") r = { track: null };
         else if (msg && msg.type === "TRANSLATE") r = { lines: (msg.cues || []).map((s) => "FA·" + s) };

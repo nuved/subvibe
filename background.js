@@ -3019,6 +3019,12 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         case "CACHE_DELETE":
           sendResponse({ ok: true, removed: await idbDeletePrefix(msg.prefix) });
           break;
+        case "KEY_STATUS": {
+          // For content scripts: whether each key is saved, never the key (they run in the page's process).
+          const k = await chrome.storage.local.get(["geminiKey", "apiKey", "anthropicKey"]);
+          sendResponse({ gemini: !!String(k.geminiKey || "").trim(), openai: !!String(k.apiKey || "").trim(), anthropic: !!String(k.anthropicKey || "").trim() });
+          break;
+        }
         case "FETCH_SUBS": {
           // Fetch the page's own subtitle file — often on a different ZDF
           // subdomain (utstreaming.zdf.de). The worker has host permission, so

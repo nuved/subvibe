@@ -144,13 +144,16 @@
   // layers this clip's own changes on top — so a tweak on one video (or live channel)
   // never bleeds onto another. sync defaults to 0 per clip.
   async function getSettings() {
-    const s = await chrome.storage.local.get(["enabled", "translateOn", "targets", "showOriginal", "bigLine", "hideNative", "position", "linePositions", "size", "stylePreset", "styleCustom", "syncOffset", "karaokeHl", "karaokeStyle", "storyBoard", "tipsAhead", "tmdbKey", "audioFallback", "audioDeviceId", "translationProvider", "debugHud", "clipOverrides", "geminiKey", "apiKey", "anthropicKey"]);
-    const { clipOverrides, geminiKey, apiKey, anthropicKey, ...flat } = s;
-    liveKeySaved = !!geminiKey; // only whether there is one: tellNoCaptions may point at Live Translate
+    const s = await chrome.storage.local.get(["enabled", "translateOn", "targets", "showOriginal", "bigLine", "hideNative", "position", "linePositions", "size", "stylePreset", "styleCustom", "syncOffset", "karaokeHl", "karaokeStyle", "storyBoard", "tipsAhead", "audioFallback", "audioDeviceId", "translationProvider", "debugHud", "clipOverrides"]);
+    const { clipOverrides, ...flat } = s;
+    // Which keys are saved, as yes/no from the worker: the keys themselves are never read into a
+    // content script (it runs in the page's process; SECURITY.md, tools/audit.mjs).
+    const ks = (await send({ type: "KEY_STATUS" })) || {};
+    liveKeySaved = !!ks.gemini; // tellNoCaptions may point at Live Translate
     // Same for the text engines, by the rule the worker uses (background.js providerOf/keyFor):
     // Claude needs the Anthropic key, Claude Code is its own key, anything else needs OpenAI's.
     const tp = flat.translationProvider;
-    textKeySaved = tp === "claude" ? !!anthropicKey : tp === "claude-cli" && svHas("bridge") ? true : !!apiKey;
+    textKeySaved = tp === "claude" ? !!ks.anthropic : tp === "claude-cli" && svHas("bridge") ? true : !!ks.openai;
     // The language belongs to the person, not to one video: an old per-video copy of it is ignored.
     const { targets: _t, liveTarget: _l, liveTargetPicked: _p, ...ov } = (clipOverrides && clipOverrides[clipBaseId()]) || {};
     const merged = { ...DEFAULTS, ...flat, ...ov };

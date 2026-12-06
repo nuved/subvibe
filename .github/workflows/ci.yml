@@ -23,6 +23,8 @@ jobs:
           node-version: 22
       - name: Unit tests
         run: node --test tools/tests/*.test.mjs
+      - name: Security audit of the shipped files (tools/audit.mjs; tools/tests/security.test.mjs ran above)
+        run: node tools/audit.mjs
       - name: Build the four packages
         run: |
           bash build.sh
