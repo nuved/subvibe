@@ -58,7 +58,7 @@ try {
     await play(8000, 5500);              // through both sentences
     out.a = { starts: out.starts.splice(0), connects: out.connects, covered: kv.covered, texts: out.texts.splice(0) };
     await play(10600, 900);              // seek into the first sentence: it starts 600 ms in
-    out.b = { starts: out.starts.splice(0) };
+    out.b = { starts: out.starts.splice(0), muteLeft: lvSeekMuteUntil - Date.now() };
     await play(9000, 2200, 0.5);         // the nudge: half a second later
     out.c = { starts: out.starts.splice(0) };
     await play(30000, 1000);             // a part never heard: Google again
@@ -74,6 +74,7 @@ try {
   check("sentence 2 starts on the picture at 12.0 s", r.a.starts[1] && near(r.a.starts[1].v, 12000, 60), JSON.stringify(r.a.starts[1]));
   check("decoded length matches (1.0 s, 0.8 s)", r.a.starts[0] && near(r.a.starts[0].dur, 1000, 40) && r.a.starts[1] && near(r.a.starts[1].dur, 800, 40));
   check("after a seek into it, sentence 1 resumes 600 ms in", r.b.starts[0] && near(r.b.starts[0].off, 600, 60), JSON.stringify(r.b.starts[0]));
+  check("a seek drops the old spot's voice and words for about one lag", r.b.muteLeft > 0 && r.b.muteLeft < 3500, "ms left " + r.b.muteLeft);
   check("nudge +0.5 s starts sentence 1 at 10.5 s", r.c.starts[0] && near(r.c.starts[0].v, 10500, 60), JSON.stringify(r.c.starts[0]));
   check("leaving the kept part opens the connection again", r.d.connects >= 1 && r.d.covered === false, "connects " + r.d.connects);
   const t = r.a.texts;

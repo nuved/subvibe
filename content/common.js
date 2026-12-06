@@ -4106,7 +4106,9 @@
     if (!settings.enabled) { rows.forEach((r) => (r.style.display = "none")); return; }
     let waiting = false; // words that did not fit the row yet
     if (ro) {
-      if (settings.origWanted && orig && paused) { ro.style.display = "block"; ro.dir = isRTL(orig) ? "rtl" : "ltr"; setLineText(ro, liveTail(orig, 200)); }
+      // As long as the translated page, a little more (German runs longer than Persian): not the whole turn, which
+      // wrapped to four rows under a one-row Persian line (operator, 2026-12-06).
+      if (settings.origWanted && orig && paused) { ro.style.display = "block"; ro.dir = isRTL(orig) ? "rtl" : "ltr"; setLineText(ro, liveTail(orig, Math.max(50, Math.round((out || "").length * 1.3)))); }
       else if (settings.origWanted && orig) { ro.style.display = "block"; ro.dir = isRTL(orig) ? "rtl" : "ltr"; waiting = liveFitLine(ro, "__orig", orig) || waiting; }
       else ro.style.display = "none";
     }
@@ -4159,9 +4161,10 @@
     if (!extAlive()) { liveClockStop(); return; }
     const v = liveVideoEl(adapter && adapter.getVideoEl ? adapter.getVideoEl() : null);
     if (v !== liveClockVid) {
-      if (liveClockVid) for (const e of liveClockEvents) liveClockVid.removeEventListener(e, liveClockSend);
+      if (liveClockVid) { for (const e of liveClockEvents) liveClockVid.removeEventListener(e, liveClockSend); liveClockVid.removeEventListener("seeking", liveSeekClear); }
       liveClockVid = v;
       if (v) for (const e of liveClockEvents) v.addEventListener(e, liveClockSend);
+      if (v) v.addEventListener("seeking", liveSeekClear);
     }
     const own = v && v.currentTime * 1000 >= 50; // MSE players read ~0 here: the page-world clock then (playheadMs)
     const paused = own ? (v.paused || v.ended || v.readyState < 3) : mainClockMs != null ? mainClockPaused : !v || v.paused;
@@ -4170,6 +4173,16 @@
     const userPaused = own ? !!v.paused : mainClockMs != null ? !!mainClockPaused : !!(v && v.paused);
     if (userPaused !== livePausedShown) { livePausedShown = userPaused; if (liveMode && liveLast) liveShow(liveLast.orig, liveLast.out); }
     chrome.runtime.sendMessage({ type: "LIVE_CLOCK", base: clipBaseId(), live, videoMs: Math.round(playheadMs(v)), rate: (v && v.playbackRate) || 1, paused: !!paused, wall: performance.timeOrigin + performance.now(), shift: liveVoiceShift }).catch(() => {});
+  }
+  // A jump: the lines on screen belong to the old spot. Clear them now; the capture page drops the old spot's
+  // words still coming (offscreen-live.js kvSeeked) and the new spot's, or its kept line, fill in.
+  function liveSeekClear() {
+    if (!liveMode) return;
+    liveLast = null;
+    clearTimeout(liveFitT);
+    for (const k of ["__orig", "__live"]) { liveFit[k].src = ""; liveFit[k].from = 0; liveFit[k].n = 0; clearTimeout(liveSung[k].t); liveSung[k].t = 0; liveSung[k].to = 0; liveSung[k].total = 0; }
+    const o = document.getElementById("copilot-subs");
+    if (o) o.querySelectorAll(".copilot-subs__line").forEach((r) => { r.style.display = "none"; setLineText(r, ""); });
   }
   function liveClockStart() {
     if (liveClockT) return;

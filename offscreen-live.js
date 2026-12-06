@@ -16,6 +16,9 @@ let lvStream = null, lvWs = null, lvCtxIn = null, lvSrc = null, lvProc = null, l
 let lvCtxOut = null, lvCursor = 0, lvScheduled = [];
 let lvRunning = false, lvStarting = false, lvClosing = false, lvRetries = 0;
 let lvTurn = { orig: "", out: "" }, lvFlushT = 0, lvPartialT = 0;
+// After a seek, what the model still says was heard BEFORE it: about one lag of voice and words that belong to the
+// old spot. They are dropped until then (operator, 2026-12-06: after jumping, the line stuck and was out of sync).
+let lvSeekMuteUntil = 0;
 let lvChanMode = { orig: null, out: null }; // per-channel stream shape: null=unknown, "cum"=cumulative snapshots
 let lvDbgN = 0; // raw-chunk forensics counter (see the onmessage debug log)
 let lvStats = null, lvStatsT = 0; // popup-visible flow counters — no console spelunking
@@ -413,6 +416,7 @@ function ensureOut() {
 }
 
 function scheduleLiveAudio(b64, mime) {
+  if (Date.now() < lvSeekMuteUntil) return; // the old spot's voice
   ensureOut();
   const rate = +((/rate=(\d+)/.exec(mime || "") || [])[1] || 24000);
   const bytes = atob(b64);
@@ -506,6 +510,7 @@ function displayPage(s, cap) {
 }
 
 function sendLiveText(final) {
+  if (Date.now() < lvSeekMuteUntil) { lvTurn = { orig: "", out: "" }; if (kv) kv.line = null; return; } // the old spot's words
   if (final) kvLineDone();
   // The spoken line goes whole (up to a long page): the video's row pages it by its own width at clause ends
   // (content/common.js liveFitStep). Cut here at 90 characters too, two pagers left a word or two alone on a
@@ -612,9 +617,20 @@ function kvClock(m) {
   // their births), the arrival time stands in: a message takes a few ms, a disagreement would misplace every sentence.
   const wall = Math.abs(wallNow() - +m.wall) > 250 ? wallNow() - 5 : +m.wall;
   const s = LV.ingest(kv.hist, { wall, videoMs: +m.videoMs, rate: +m.rate || 1, paused: !!m.paused, base: kv.base, rec: kv.rec }, wallNow());
+  if (s.epoch !== kv.epoch && kv.epoch >= 0) kvSeeked(); // not the first clock of the session
   if (s.epoch !== kv.epoch || s.paused !== kv.paused) { kv.epoch = s.epoch; kv.paused = s.paused; kvStopAll(); }
   for (const p of kv.playing.values()) { try { p.src.playbackRate.value = s.rate; } catch {} }
   kvDecide();
+}
+
+// A seek: the voice queued for the old spot stops, its words and half-built line are dropped, and for about one
+// lag nothing more from the old spot reaches the speaker or the screen. The tab cleared its lines itself.
+function kvSeeked() {
+  clearLiveAudio();
+  lvTurn = { orig: "", out: "" };
+  clearTimeout(lvPartialT); lvPartialT = 0; clearTimeout(lvFlushT); lvFlushT = 0;
+  lvSeekMuteUntil = Date.now() + Math.min(3500, Math.max(800, (lvLagMs || 1500) + 300));
+  if (kv) { kv.line = null; kv.shownText = null; }
 }
 
 async function kvLoad(base) {
