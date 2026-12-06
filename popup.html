@@ -44,6 +44,14 @@
       display: inline-flex; align-items: center; justify-content: center; cursor: pointer;
       transition: color var(--t-fast), border-color var(--t-fast); }
     .gearbtn:hover, .gearbtn.on { color: var(--coral-600); border-color: var(--coral-600); }
+    /* Settings is a page of its own: nothing of the main view shows under it (popup.js openSettings). */
+    body.settings-open .hero, body.settings-open #tabBar, body.settings-open .pane:not(.settingspane),
+    body.settings-open #shotRow, body.settings-open #clipRow, body.settings-open .bottombar,
+    body.settings-open .scopeline, body.settings-open #updNote { display: none !important; }
+    .settingshead { display: flex; align-items: center; gap: 12px; padding: 4px 16px 6px; }
+    .backbtn { min-height: 32px; padding: 0 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); font: inherit; font-weight: 600; cursor: pointer; }
+    .backbtn:hover { border-color: var(--accent); }
+    .settingstitle { font-size: 15px; font-weight: 700; }
 
     .hero { padding: 2px 16px 12px; }
     .hero .livecard { padding: 13px; gap: 10px; }
@@ -619,7 +627,7 @@
       </p>
       <p class="ver" id="verTag"></p>
     </div>
-    <button id="gearBtn" class="gearbtn" title="API keys">
+    <button id="gearBtn" class="gearbtn" title="Settings" aria-label="Settings">
       <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.01a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
     </button>
   </header>
@@ -1041,7 +1049,11 @@
   </section>
   </div>
 
-  <div class="pane" data-pane="keys" hidden>
+  <div class="pane settingspane" data-pane="keys" hidden>
+  <div class="settingshead">
+    <button type="button" class="backbtn" id="settingsBack">← Back</button>
+    <span class="settingstitle">Settings</span>
+  </div>
   <!-- Popup appearance — light is the brand default; dark for night viewing;
        auto follows the OS. Lives with the gear (settings-ish) pane. -->
   <section>

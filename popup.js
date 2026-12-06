@@ -206,29 +206,51 @@ function initFolds() {
   }
 }
 
-// ── tabs: Subtitles / Style / Learn, plus Keys (opened only via the header gear).
-// Header, scope bar and the This-video strip stay visible above whichever tab is
-// open; the chosen tab is remembered (uiTab).
-const TABS = ["translate", "style", "learn", "keys"]; // keys reachable via gear only
+// ── tabs: Subtitles / Style / Learn. Settings (the gear) is a page of its own, not a fourth tab.
+// It used to take the tab's place under the Live card and the tab bar, and closing it always went to
+// Subtitles, wherever you came from (operator, 2026-12-06: "everything is complicated ... settings shown
+// suddenly under Subtitles"). Now it covers the whole window with a Back, and Back (or the gear again)
+// returns to the same tab at the same scroll. The chosen tab is remembered (uiTab), settings too (uiSettings).
+const TABS = ["translate", "style", "learn"];
+let mainTab = "translate", settingsOpen = false, mainScroll = 0;
 function selectTab(name) {
-  if (!TABS.includes(name)) name = "translate"; // heals stored "dub" (old default) or any unknown/absent value
+  if (name === "keys") { openSettings(); return; } // callers that mean "go set a key"
+  if (!TABS.includes(name)) name = "translate"; // heals stored "dub"/"keys" (old values) or any unknown/absent value
   if (name === "learn" && !ED.has("learn")) name = "translate";
+  mainTab = name;
+  if (settingsOpen) closeSettings(true);
   for (const b of el("tabBar").children) b.classList.toggle("on", b.dataset.tab === name);
-  el("gearBtn").classList.toggle("on", name === "keys");
   for (const p of document.querySelectorAll(".pane")) p.hidden = p.dataset.pane !== name;
   // Deck render: on Learn-pane show, refresh from the vocab store — but never
   // while a round is live (arcade is hidden then; a mid-flight VOCAB_LIST
   // refetch would just be wasted work, and tab pills stay usable mid-round).
   if (name === "learn" && !SV_GAMEUI.isActive()) renderDecks();
 }
-el("gearBtn").addEventListener("click", () => {
-  const open = !el("gearBtn").classList.contains("on");
-  selectTab(open ? "keys" : "translate");
-  chrome.storage.local.set({ uiTab: open ? "keys" : "translate" });
-});
+function openSettings() {
+  if (settingsOpen) return;
+  settingsOpen = true;
+  mainScroll = document.scrollingElement ? document.scrollingElement.scrollTop : 0;
+  document.body.classList.add("settings-open");
+  el("gearBtn").classList.add("on");
+  document.querySelector('.pane[data-pane="keys"]').hidden = false;
+  window.scrollTo(0, 0);
+  chrome.storage.local.set({ uiSettings: true });
+}
+function closeSettings(leaveScroll) {
+  if (!settingsOpen) return;
+  settingsOpen = false;
+  document.body.classList.remove("settings-open");
+  el("gearBtn").classList.remove("on");
+  document.querySelector('.pane[data-pane="keys"]').hidden = true;
+  chrome.storage.local.set({ uiSettings: false });
+  if (!leaveScroll) { const y = mainScroll; window.scrollTo(0, y); requestAnimationFrame(() => window.scrollTo(0, y)); }
+}
+el("gearBtn").addEventListener("click", () => (settingsOpen ? closeSettings() : openSettings()));
+el("settingsBack").addEventListener("click", () => closeSettings());
 async function initTabs() {
-  const { uiTab } = await chrome.storage.local.get("uiTab");
-  selectTab(uiTab);
+  const { uiTab, uiSettings } = await chrome.storage.local.get(["uiTab", "uiSettings"]);
+  selectTab(uiTab === "keys" ? "translate" : uiTab);
+  if (uiSettings || uiTab === "keys") openSettings(); // reopened while pasting a key: still there
   el("tabBar").addEventListener("click", (e) => {
     const b = e.target.closest(".tab");
     if (!b) return;
@@ -484,6 +506,7 @@ function updateProviderAvailability() {
   // line and the way to a key.
   const anyKey = TRANSLATION_OPTIONS.some(([v]) => el(ENGINE_KEY[v]).value.trim());
   el("translationProvider").closest(".row").hidden = !anyKey;
+  if (el("translatorSection")) el("translatorSection").hidden = !anyKey; // nothing to pick yet: the keys below come first
   if (!anyKey) {
     const w = el("translationProviderWarn"), a = document.createElement("a");
     // With a Google key the person does get their language, from Live: say that, not "not translating".
@@ -492,7 +515,7 @@ function updateProviderAvailability() {
     w.textContent = (google ? "Live Translate, above, gives you " + lang + " with your Google key. Subtitles without Live need" : "Not translating yet: that needs")
       + " a key from OpenAI or Anthropic" + (ED.has("bridge") ? ", or Claude Code. " : ". ");
     a.href = "#"; a.textContent = "Add a key →";
-    a.addEventListener("click", (e) => { e.preventDefault(); selectTab("keys"); chrome.storage.local.set({ uiTab: "keys" }); });
+    a.addEventListener("click", (e) => { e.preventDefault(); selectTab("keys"); });
     w.append(a); w.hidden = false;
   }
   if (el("modeTransSub") && state) renderMode(); // the mode line says whether a key is there
@@ -525,7 +548,7 @@ function renderEngineLine() {
   line.textContent = "Translated by " + who.trim() + ".";
 }
 el("engineChange").addEventListener("click", () => {
-  selectTab("keys"); chrome.storage.local.set({ uiTab: "keys" });
+  selectTab("keys");
   el("translatorSection").scrollIntoView({ block: "start" });
 });
 el("translationProvider").addEventListener("change", () => {
@@ -1220,7 +1243,7 @@ el("liveBtn").addEventListener("click", async () => {
   // starts raced to consume the same single-use tab stream id.
   if (liveRunning) { chrome.runtime.sendMessage({ type: "LIVE_END" }); liveIsMine = false; liveUI(false, "Stopped."); return; }
   if (liveElsewhere) { chrome.runtime.sendMessage({ type: "LIVE_END" }); liveElsewhere = false; liveUI(false, "Stopped."); return; } // stop the other tab's session from here
-  if (!(state.geminiKey || el("geminiKey").value.trim())) { liveUI(false, "Add your Google (Gemini) key in the Keys tab first.", true); selectTab("keys"); return; }
+  if (!(state.geminiKey || el("geminiKey").value.trim())) { liveUI(false, "Add your Google (Gemini) key in Settings first.", true); selectTab("keys"); return; }
   // Two voices can't share the stage: a running dub would talk over the live
   // translation (and both spend the same Gemini quota) — switch it off.
   let note = "";
@@ -2658,7 +2681,7 @@ function bridgeOutdated(v) {
   const U = globalThis.SV_UPDATE; if (!U || !U.hostOutdated(v)) return false;
   setCliStatus("This Claude Code bridge is older than this SubVibe. Run the install command above again, then Test.", "warn");
   if (bridgeNoteHidden !== chrome.runtime.getManifest().version && (el("updNote").hidden || el("updNote").dataset.kind !== "release"))
-    showUpdNote("bridge", "The Claude Code bridge on this computer is out of date. Run its install command again.", "Show me", () => { selectTab("keys"); chrome.storage.local.set({ uiTab: "keys" }); el("cliBridgeSection").scrollIntoView({ block: "center" }); });
+    showUpdNote("bridge", "The Claude Code bridge on this computer is out of date. Run its install command again.", "Show me", () => { selectTab("keys"); el("cliBridgeSection").scrollIntoView({ block: "center" }); });
   return true;
 }
 
