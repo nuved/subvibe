@@ -49,16 +49,15 @@ no tracking. Translated videos are cached on your device, so replays are free.
 
 New in this version
 
-• The live voice stays in sync on a second viewing: SubVibe keeps the
-  translated voice on your device, tied to the video's time, and plays it
-  right on the picture when you rewind or watch again, with no connection
-  and no cost
-• Earlier / Later moves the voice and its words together, remembered for
-  each video
-• On replay the voice's words are real subtitles: on time, in your style,
-  with the word highlight
-• Pausing the video holds the voice and the line; long speeches are kept
-  whole
+• The live voice now stays in sync when you watch again. SubVibe keeps the
+  translated voice on your device, tied to the video's time: rewind, or play
+  the video a second time, and the voice starts with the speaker, with no
+  lag and no cost.
+• Earlier / Later buttons move the voice and its words together, remembered
+  for each video.
+• On the first viewing a small delay remains, as with any live interpreter.
+• Pausing the video holds the voice and the line until you press play; long
+  speeches are kept whole.
 
 Two ways to follow a video
 
@@ -108,6 +107,23 @@ what is published there.
 Made with care by an independent developer.
 
 ---
+
+## Replies to reviews (2026-12-06 drafts)
+
+Pierre Denis (review of Oct 1, 2026: the live voice lags, no sync adjustment). Send once 1330.6
+is live on the store:
+
+> Thank you, Pierre, this was exactly the right thing to ask for. Version 1330.6 keeps the translated
+> voice on your device, tied to the video's time: rewind or watch again and it plays in sync with the
+> picture, with no lag. It also adds Earlier / Later buttons to move the voice, remembered per video.
+> On the first viewing a small delay stays, as with any live interpreter. Let me know how it works for you.
+
+Aryan Moradi: "Thank you, Aryan! Glad it's fast for you."
+
+Masoud Soroush: "Thanks, Masoud, that's lovely to hear."
+
+Mohammadreza A. Fard: "Thank you! Learning a language with real videos is exactly what SubVibe is for.
+Try the word highlight and showing both lines at once, the original above your language."
 
 ## Rejected wording (keep it out of the description)
 
