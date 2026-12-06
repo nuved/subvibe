@@ -16,6 +16,23 @@ let lvStream = null, lvWs = null, lvCtxIn = null, lvSrc = null, lvProc = null, l
 let lvCtxOut = null, lvCursor = 0, lvScheduled = [];
 let lvRunning = false, lvStarting = false, lvClosing = false, lvRetries = 0;
 let lvTurn = { orig: "", out: "" }, lvFlushT = 0, lvPartialT = 0;
+// After a seek, what the model still says was heard BEFORE it: about one lag of voice and words that belong to the
+// old spot. They are dropped until then (operator, 2026-12-06: after jumping, the line stuck and was out of sync).
+let lvSeekMuteUntil = 0;
+// The video paused (operator, 2026-12-06: "the moment I stop, a second or two of voice still plays and the line
+// changes"). The model still answers the audio it got just before the pause; that answer waits: both output
+// contexts (the voice, and the original held back by the DelayNode) are suspended and the words held, and play
+// picks them up where they stopped.
+let lvVidPaused = false, lvHeldText = null;
+function lvHoldForPause(paused) {
+  if (paused === lvVidPaused) return;
+  lvVidPaused = paused;
+  for (const c of [lvCtxOut, lvCtxPass]) if (c && c.state !== "closed") (paused ? c.suspend() : c.resume()).catch(() => {});
+  if (!paused && lvHeldText) {
+    const h = lvHeldText; lvHeldText = null;
+    chrome.runtime.sendMessage({ type: "LIVE_TEXT", original: h.orig, translated: h.out, partial: !h.final }).catch(() => {});
+  }
+}
 let lvChanMode = { orig: null, out: null }; // per-channel stream shape: null=unknown, "cum"=cumulative snapshots
 let lvDbgN = 0; // raw-chunk forensics counter (see the onmessage debug log)
 let lvStats = null, lvStatsT = 0; // popup-visible flow counters — no console spelunking
@@ -25,12 +42,14 @@ let lvChunksN = 0, lvIntsN = 0;   // audio chunks scheduled / server "interrupte
 let lvIsTranslate = false;        // translate models have their own setup contract (translationConfig, no text)
 let lvRenewT = 0, lvRenewing = false; // GoAway-scheduled session renewal — close cleanly BEFORE Google's cutoff, reconnect silently
 let lvCfg = null; // {deviceId, target, model, key, sysAsContent}
+let lvOpened = false;  // a session reached setupComplete (setup failures are handled differently from drops)
+let lvLiveGain = null, lvPassGain = null; // Live's own voice goes through this, so it steps aside while a kept sentence plays
 // Sync (store review 2026-10-01: the voice lags the video and there was no way to line it up). The translate
 // model runs ~3 s behind by design, so the ORIGINAL we play under the voice is delayed to match it.
 // lvSync: "auto" (the measured lag), "off", or seconds. Lag = speech onset in the tab → first voiced output heard.
 let lvSync = "auto", lvDelay = null, lvLagMs = 0;
 const lvLag = { quietSince: 0, onsetAt: 0, samples: [] };
-const lvSyncSecs = () => (lvSync === "off" ? 0 : lvSync === "auto" ? lvLagMs / 1000 : Math.max(0, Math.min(5, +lvSync || 0)));
+const lvSyncSecs = () => (kv && kv.covered ? 0 : lvSync === "off" ? 0 : lvSync === "auto" ? lvLagMs / 1000 : Math.max(0, Math.min(5, +lvSync || 0)));
 function applyLiveSync() { if (lvDelay && lvCtxPass) lvDelay.delayTime.setTargetAtTime(lvSyncSecs(), lvCtxPass.currentTime, 0.4); }
 
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
@@ -38,6 +57,9 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (msg.type === "LIVE_PING") { sendResponse({ pong: true }); return; } // readiness handshake — see background LIVE_START
   if (msg.type === "LIVE_START") liveStart(msg);
   else if (msg.type === "LIVE_SYNC") { lvSync = String(msg.sync || "auto"); applyLiveSync(); }
+  else if (msg.type === "LIVE_VCLOCK") kvClock(msg);
+  else if (msg.type === "LIVE_ORIGVOL") { if (lvCfg) lvCfg.passVol = Math.max(0, Math.min(1, +msg.vol || 0)); if (lvPassGain && lvCtxPass) lvPassGain.gain.setTargetAtTime(lvCfg.passVol, lvCtxPass.currentTime, 0.05); }
+  else if (msg.type === "LIVE_VOICE_FORGET") kvForget(String(msg.prefix || ""));
   else if (msg.type === "LIVE_STOP") liveStop("stopped");
   else if (msg.type === "LIVE_RENOTE") {
     // The tab moved on to another video. The note is about the old one and Google takes a note
@@ -50,7 +72,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   }
 });
 
-const lvState = (running, error, stage) => chrome.runtime.sendMessage({ type: "LIVE_STATE", running, error: error || null, stage: stage || null, stats: lvStats && running ? { secs: Math.round((Date.now() - lvStats.t0) / 1000), upSecs: Math.round(lvStats.upSamples / 16000), heard: lvStats.textIn, spoke: lvStats.textOut, voiceSecs: Math.round(lvStats.voiceMs / 1000), loudSecs: Math.round(lvStats.loudMs / 1000), heardTail: lvStats.heardTail, chunks: lvChunksN, ints: lvIntsN, ctx: lvCtxOut ? lvCtxOut.state : "—", tgt: lvCfg ? lvCfg.targetCode : "?", idleSecs: lvLastActivityAt ? Math.round((Date.now() - lvLastActivityAt) / 1000) : 0, lagMs: lvLagMs, syncMs: lvDelay ? Math.round(lvSyncSecs() * 1000) : null } : null });
+const lvState = (running, error, stage) => chrome.runtime.sendMessage({ type: "LIVE_STATE", running, error: error || null, stage: stage || null, stats: lvStats && running ? { secs: Math.round((Date.now() - lvStats.t0) / 1000), upSecs: Math.round(lvStats.upSamples / 16000), heard: lvStats.textIn, spoke: lvStats.textOut, voiceSecs: Math.round(lvStats.voiceMs / 1000), loudSecs: Math.round(lvStats.loudMs / 1000), heardTail: lvStats.heardTail, chunks: lvChunksN, ints: lvIntsN, ctx: lvCtxOut ? lvCtxOut.state : "—", tgt: lvCfg ? lvCfg.targetCode : "?", idleSecs: lvLastActivityAt ? Math.round((Date.now() - lvLastActivityAt) / 1000) : 0, lagMs: lvLagMs, syncMs: lvDelay ? Math.round(lvSyncSecs() * 1000) : null, kept: kvStats() } : null });
 
 // 2s heartbeat: report flow counters to the popup AND self-terminate after
 // LV_IDLE_MS with no heard/spoken audio. Runs entirely in the offscreen page
@@ -81,7 +103,7 @@ async function liveStart(msg) {
     instruction: String(msg.instruction || "").slice(0, 2000),
     // Passthrough only applies to tab capture (Chrome mutes a captured tab
     // until someone routes it back out); a mic passthrough would just echo.
-    passVol: msg.streamId && typeof msg.origVol === "number" ? msg.origVol : 0 };
+    passVol: msg.streamId && typeof msg.origVol === "number" ? msg.origVol : 0, tab: !!msg.streamId };
   lvSync = String(msg.sync || "auto"); lvLagMs = 0; lvLag.samples = []; lvLag.onsetAt = 0; lvLag.quietSince = 0;
 
   // The finest-grain breadcrumb: if the popup freezes on THIS line, the raced
@@ -115,9 +137,22 @@ async function liveStart(msg) {
   lvState(true, null, (msg.streamId ? "Tab audio OK" : "Mic OK") + " — connecting to Google… (→ " + lvCfg.targetCode + ")");
 
   lvStarting = false;
-  lvRunning = true; lvClosing = false; lvRetries = 0;
+  lvRunning = true; lvClosing = false; lvRetries = 0; lvOpened = false;
   lvTurn = { orig: "", out: "" };
   lvChanMode = { orig: null, out: null }; // re-learn the stream shape per session
+  if (msg.streamId) {
+    // Tab audio: Live's voice is kept with the video's time and replayed on the picture where the video
+    // was heard before (kvDecide). The connection to Google opens only where it is needed, so the
+    // capture pipe (and the original's passthrough) start now, not on setupComplete.
+    kvBegin();
+    startLivePipe();
+    lvStats = { t0: Date.now(), upSamples: 0, textIn: 0, textOut: 0, voiceMs: 0, loudMs: 0, heardTail: "" }; lvLastActivityAt = Date.now();
+    lvState(true);
+    if (!lvStatsT) lvStatsT = setInterval(lvHeartbeat, 2000);
+    // No clock from the tab (a live stream sends one too; a page we can't read sends none): today's Live.
+    setTimeout(() => { if (lvRunning && kv && !kv.lastClockAt && !lvWs) connectLive(); }, 1500);
+    return;
+  }
   connectLive();
 }
 
@@ -192,7 +227,7 @@ function connectLive() {
     if (ev.setupComplete) {
       setupSeen = true;
       clearTimeout(watchdog);
-      lvRetries = 0;
+      lvRetries = 0; lvOpened = true;
       if (!lvStats) { lvStats = { t0: Date.now(), upSamples: 0, textIn: 0, textOut: 0, voiceMs: 0, loudMs: 0, heardTail: "" }; lvLastActivityAt = Date.now(); }
       startLivePipe();
       lvState(true);
@@ -235,7 +270,7 @@ function connectLive() {
       // without waiting for turns") — a video never stops talking, so honoring
       // interrupted here deleted every scheduled chunk: 25s of voice counted,
       // zero heard. Ignore it for translate models.
-      if (!lvIsTranslate) { clearLiveAudio(); lvTurn = { orig: "", out: "" }; }
+      if (!lvIsTranslate) { clearLiveAudio(); lvTurn = { orig: "", out: "" }; if (kv) { kv.line = null; kv.outFrom = 0; kv.origFrom = 0; } }
     }
     const parts = (sc.modelTurn && sc.modelTurn.parts) || [];
     for (const p of parts) {
@@ -252,7 +287,7 @@ function connectLive() {
       console.debug("[SubVibe live raw]", JSON.stringify({ in: sc.inputTranscription && sc.inputTranscription.text, out: sc.outputTranscription && sc.outputTranscription.text, turnComplete: !!sc.turnComplete }));
     }
     if (sc.inputTranscription && sc.inputTranscription.text) { lvTurn.orig = mergeStreamText("orig", lvTurn.orig, sc.inputTranscription.text); if (lvStats) { lvStats.textIn++; lvStats.heardTail = (lvStats.heardTail + " " + sc.inputTranscription.text).slice(-320); } lvLastActivityAt = Date.now(); }
-    if (sc.outputTranscription && sc.outputTranscription.text) { lvTurn.out = mergeStreamText("out", lvTurn.out, sc.outputTranscription.text); if (lvStats) lvStats.textOut++; lvLastActivityAt = Date.now(); }
+    if (sc.outputTranscription && sc.outputTranscription.text) { lvTurn.out = mergeStreamText("out", lvTurn.out, sc.outputTranscription.text); kvText(); if (lvStats) lvStats.textOut++; lvLastActivityAt = Date.now(); }
     if (sc.turnComplete) flushLiveText();
     else if (lvTurn.orig || lvTurn.out) {
       // Smooth caption cadence: show the growing line at most twice a second
@@ -266,6 +301,13 @@ function connectLive() {
     clearTimeout(watchdog);
     if (lvClosing) return;
     if (!lvRunning) return;
+    if (kv && kv.covered && lvOpened) {
+      // The kept voice is playing: no reason to talk to Google. kvDecide opens a session again
+      // when the video reaches a part that was never heard.
+      lvRenewing = false; lvWs = null;
+      lvState(true);
+      return;
+    }
     if (lvRenewing) {
       // Planned renewal (GoAway) — not a failure: no error banner, no backoff,
       // no retry counting. Reconnect immediately; setupComplete clears the note.
@@ -283,7 +325,7 @@ function connectLive() {
     // rejected. Attempt 1 retries with the Content-object systemInstruction
     // shape; after that, STOP EARLY and hand over the server's own words —
     // endless reconnects with a doomed setup only hide the cause.
-    if (!lvStats) {
+    if (!lvOpened) {
       // A key or region that Gemini 4 Live Translate isn't open to yet gets the 3.5 preview,
       // once, before anything is called a failure. A bad key fails there too and is named below.
       // A close with no word from Google (1006: network, shields) first retries the same model.
@@ -321,14 +363,15 @@ function connectLive() {
 // Input side: 16kHz mono PCM16 (Gemini Live input format).
 function startLivePipe() {
   if (lvCtxIn) return; // reconnects reuse the running pipe
-  if (lvCfg.passVol > 0 && !lvCtxPass) {
+  if ((lvCfg.passVol > 0 || lvCfg.tab) && !lvCtxPass) { // tab audio: always built, so the volume can be turned up while it runs
     // Keep the captured tab audible under the translation — at NATIVE sample
     // rate (a separate context), not the 16kHz upload rate, so the original
     // keeps its full quality.
     lvCtxPass = new AudioContext();
-    if (lvCtxPass.state === "suspended") lvCtxPass.resume().catch(() => {});
+    if (lvVidPaused) lvCtxPass.suspend().catch(() => {});
+    else if (lvCtxPass.state === "suspended") lvCtxPass.resume().catch(() => {});
     const pSrc = lvCtxPass.createMediaStreamSource(lvStream);
-    const pGain = lvCtxPass.createGain();
+    const pGain = lvPassGain = lvCtxPass.createGain();
     pGain.gain.value = lvCfg.passVol;
     lvDelay = lvCtxPass.createDelay(6); // the original waits for the voice (Sync)
     lvDelay.delayTime.value = lvSyncSecs();
@@ -342,6 +385,7 @@ function startLivePipe() {
   mute.gain.value = 0;
   // One block of 16 kHz float samples → PCM16 → the socket.
   const sendPcm = (f32) => {
+    if (kv && kv.covered) return; // the kept voice is playing: nothing goes to Google
     if (!lvWs || lvWs.readyState !== WebSocket.OPEN) return;
     const i16 = new Int16Array(f32.length);
     for (let i = 0; i < f32.length; i++) {
@@ -353,7 +397,12 @@ function startLivePipe() {
     let e = 0; for (let i = 0; i < f32.length; i += 4) e += f32[i] * f32[i];
     const loud = Math.sqrt(e / Math.max(1, f32.length / 4)) > 0.02, now = performance.now();
     if (!loud) { if (!lvLag.quietSince) lvLag.quietSince = now; }
-    else { if (lvLag.quietSince && now - lvLag.quietSince > 700 && !lvLag.onsetAt) lvLag.onsetAt = now; lvLag.quietSince = 0; }
+    else {
+      const quiet = lvLag.quietSince ? now - lvLag.quietSince : 0;
+      if (quiet > 700 && !lvLag.onsetAt) lvLag.onsetAt = now;
+      if (quiet > 300) kvOnset(f32.length / 16);
+      lvLag.quietSince = 0;
+    }
     lvWs.send(JSON.stringify({ realtimeInput: { audio: { mimeType: "audio/pcm;rate=16000", data: pcmToBase64(i16) } } }));
   };
   const wire = (node) => { lvProc = node; lvSrc.connect(lvProc); lvProc.connect(mute); mute.connect(lvCtxIn.destination); };
@@ -369,13 +418,22 @@ function startLivePipe() {
 }
 
 // Output side: sequential scheduling of 24kHz PCM16 chunks.
-function scheduleLiveAudio(b64, mime) {
+function ensureOut() {
   if (!lvCtxOut) {
     lvCtxOut = new AudioContext({ sampleRate: 24000 });
     lvCursor = 0;
     // Belt and braces: a suspended context schedules silently forever.
-    if (lvCtxOut.state === "suspended") lvCtxOut.resume().catch(() => {});
+    if (lvVidPaused) lvCtxOut.suspend().catch(() => {}); // made during a pause: waits like the rest
+    else if (lvCtxOut.state === "suspended") lvCtxOut.resume().catch(() => {});
+    lvLiveGain = lvCtxOut.createGain();
+    lvLiveGain.connect(lvCtxOut.destination);
   }
+  return lvCtxOut;
+}
+
+function scheduleLiveAudio(b64, mime) {
+  if (Date.now() < lvSeekMuteUntil) return; // the old spot's voice
+  ensureOut();
   const rate = +((/rate=(\d+)/.exec(mime || "") || [])[1] || 24000);
   const bytes = atob(b64);
   const n = bytes.length >> 1;
@@ -397,8 +455,9 @@ function scheduleLiveAudio(b64, mime) {
   }
   const src = lvCtxOut.createBufferSource();
   src.buffer = buf;
-  src.connect(lvCtxOut.destination);
+  src.connect(lvLiveGain);
   const at = Math.max(lvCtxOut.currentTime, lvCursor);
+  { let e = 0; for (let i = 0; i < f.length; i += 8) e += f[i] * f[i]; kvPiece(f, buf.duration * 1000, Math.sqrt(e / Math.max(1, f.length / 8)) > 0.01); }
   src.start(at);
   // The first VOICED chunk after a speech onset closes the measurement: onset → when it is heard.
   if (lvLag.onsetAt) {
@@ -467,7 +526,16 @@ function displayPage(s, cap) {
 }
 
 function sendLiveText(final) {
-  const orig = displayPage(lvTurn.orig, 90), out = displayPage(lvTurn.out, 90);
+  if (Date.now() < lvSeekMuteUntil) { lvTurn = { orig: "", out: "" }; if (kv) { kv.line = null; kv.outFrom = 0; kv.origFrom = 0; } return; } // the old spot's words
+  if (final) kvLineDone();
+  // The spoken line goes whole (up to a long page): the video's row pages it by its own width at clause ends
+  // (content/common.js liveFitStep). Cut here at 90 characters too, two pagers left a word or two alone on a
+  // row ("mir") and started the next mid-phrase, seen on the operator's German video 2026-12-06.
+  const orig = displayPage(lvTurn.orig, 400), out = displayPage(lvTurn.out, 90);
+  // While the kept voice plays, its kept lines are on screen (the tab's subtitle engine, kvSendKept). The live session's last words from before
+  // the rewind would alternate with it, a line flashing between two texts.
+  if (kv && kv.covered) { if (final) lvTurn = { orig: "", out: "" }; return; }
+  if (lvVidPaused) { if (orig || out) lvHeldText = { orig, out, final }; if (final) lvTurn = { orig: "", out: "" }; return; }
   if (orig || out) chrome.runtime.sendMessage({ type: "LIVE_TEXT", original: orig, translated: out, partial: !final });
   if (final) lvTurn = { orig: "", out: "" };
 }
@@ -496,6 +564,7 @@ function liveStop(reason) {
   clearTimeout(lvPartialT); lvPartialT = 0;
   clearInterval(lvStatsT); lvStatsT = 0; lvStats = null; lvLastActivityAt = 0;
   clearLiveAudio();
+  kvEnd();
   try { lvProc && lvProc.port && lvProc.port.close(); } catch {}
   try { lvProc && lvProc.disconnect(); } catch {}
   try { lvSrc && lvSrc.disconnect(); } catch {}
@@ -503,7 +572,396 @@ function liveStop(reason) {
   try { lvCtxOut && lvCtxOut.close(); } catch {}
   try { lvCtxPass && lvCtxPass.close(); } catch {}
   try { lvWs && lvWs.close(); } catch {}
-  lvCtxIn = lvSrc = lvProc = lvCtxOut = lvCtxPass = lvWs = lvDelay = null;
+  lvVidPaused = false; lvHeldText = null;
+  lvCtxIn = lvSrc = lvProc = lvCtxOut = lvCtxPass = lvWs = lvDelay = lvLiveGain = lvPassGain = null;
   if (lvStream) { lvStream.getTracks().forEach((t) => t.stop()); lvStream = null; }
   if (wasRunning || reason === "stopped") lvState(false, reason === "idle" ? "Auto-stopped — 5 min with no audio to translate. Press Start to resume." : null);
 }
+
+// ── Live's voice kept on the device, replayed on the picture (shared/livevoice.js) ────────────────
+// The store review of 2026-10-01: the voice lags the video and can't be lined up. The lag is the model's
+// (it hears before it speaks), so the voice is kept per sentence with the video time its speech began,
+// and a part of the video heard once plays its kept voice on the picture, with the − / + nudge, and
+// nothing goes to Google there. Tab capture on recorded video only; live streams and the microphone
+// keep the voice as it comes.
+const LV = globalThis.SV_LIVEVOICE;
+const OPUS = { codec: "opus", sampleRate: 24000, numberOfChannels: 1, bitrate: 24000 };
+let kv = null, kvOpusOk = null;
+const wallNow = () => performance.timeOrigin + performance.now();
+
+function kvBegin() {
+  kv = {
+    off: false, base: null, target: lvCfg ? lvCfg.targetCode : "", loaded: false, lastClockAt: 0,
+    hist: [], onsets: [], cut: LV.cutter(), prev: null, textFrom: 0,
+    ranges: { open: null, done: [] }, rangesDirty: false, rangesSavedAt: 0,
+    items: [], decoded: new Map(), loading: new Set(), playing: new Map(), started: new Set(), round: 0,
+    placed: [], line: null, pendLines: [], lines: [], linesDirty: false, linesRev: 0, keptSig: "", outFrom: 0, origFrom: 0,
+    shift: 0, covered: false, coveredSince: 0, rec: false, epoch: -1, paused: true, tick: 0, putQ: Promise.resolve(),
+  };
+  kv.tick = setInterval(kvDecide, 100);
+}
+
+function kvEnd() {
+  if (!kv) return;
+  const k = kv;
+  clearInterval(k.tick);
+  kvStopAll();
+  const u = k.cut.flush();
+  if (u) kvStore(u, k);
+  kvLineDone(true); // Live stopped mid-turn: what was said so far is kept too
+  kvSaveRanges(k, true);
+  kv = null;
+}
+
+function kvStats() {
+  if (!kv || kv.off) return null;
+  let ms = 0; for (const it of kv.items) ms += it.ms;
+  return { on: kv.covered, keptSecs: Math.round(ms / 1000), shift: kv.shift, playing: kv.playing.size > 0, base: kv.base, connected: !!(lvWs && lvOpened) };
+}
+
+// The tab's clock (content/common.js liveClockSend), twice a second and on play/pause/seek/rate.
+function kvClock(m) {
+  if (!kv || kv.off || !lvRunning) return;
+  if (m.live) {
+    // A live stream has no timeline to keep a voice on: today's Live.
+    kv.off = true; kv.covered = false; kvStopAll(); applyLiveSync();
+    if (!lvWs) connectLive();
+    return;
+  }
+  kv.lastClockAt = Date.now();
+  if (m.base !== kv.base) kvLoad(String(m.base || ""));
+  const shift = LV.clampShift(m.shift);
+  if (shift !== kv.shift) { kv.shift = shift; kvStopAll(); }
+  // Both pages stamp with performance.timeOrigin + now(). Should the two disagree (a system clock step between
+  // their births), the arrival time stands in: a message takes a few ms, a disagreement would misplace every sentence.
+  const wall = Math.abs(wallNow() - +m.wall) > 250 ? wallNow() - 5 : +m.wall;
+  const s = LV.ingest(kv.hist, { wall, videoMs: +m.videoMs, rate: +m.rate || 1, paused: !!m.paused, base: kv.base, rec: kv.rec }, wallNow());
+  if (s.epoch !== kv.epoch && kv.epoch >= 0) kvSeeked(); // not the first clock of the session
+  if (m.vid !== false) lvHoldForPause(!!s.paused); // no video found on the page: never hold the voice for it
+  if (s.epoch !== kv.epoch || s.paused !== kv.paused) { kv.epoch = s.epoch; kv.paused = s.paused; kvStopAll(); }
+  for (const p of kv.playing.values()) { try { p.src.playbackRate.value = s.rate; } catch {} }
+  kvDecide();
+}
+
+// A seek: the voice queued for the old spot stops, its words and half-built line are dropped, and for about one
+// lag nothing more from the old spot reaches the speaker or the screen. The tab cleared its lines itself.
+function kvSeeked() {
+  // What the old spot said up to the seek is kept, not dropped: the sentence of voice still open is closed (else
+  // the new spot's voice would be added to it), and the words so far become a line at once (a rewind of a few
+  // seconds lands on them). A long turn used to vanish here whole, and a rewind found no words.
+  if (kv && !kv.off) { const u = kv.cut.flush(); if (u) kvStore(u, kv); kvLineDone(true); kvResolveLines(kv); }
+  clearLiveAudio();
+  lvTurn = { orig: "", out: "" };
+  clearTimeout(lvPartialT); lvPartialT = 0; clearTimeout(lvFlushT); lvFlushT = 0;
+  lvSeekMuteUntil = Date.now() + Math.min(3500, Math.max(800, (lvLagMs || 1500) + 300));
+  if (kv) kv.line = null;
+  lvHeldText = null;
+}
+
+async function kvLoad(base) {
+  const k = kv;
+  if (k.base) { kvSaveRanges(k, true); const u = k.cut.flush(); if (u) kvStore(u, k); }
+  k.base = base; k.loaded = false; k.items = []; k.ranges = { open: null, done: [] }; k.onsets = []; k.prev = null;
+  k.lines = []; k.pendLines = []; k.line = null; k.linesRev++; kvSendKept(k, []);
+  k.decoded.clear(); k.started.clear(); kvStopAll();
+  if (!base) return;
+  const r = await chrome.runtime.sendMessage({ type: "LIVE_VOICE_INDEX", prefix: LV.prefix(base, k.target) }).catch(() => null);
+  if (kv !== k || k.base !== base) return;
+  k.items = ((r && r.items) || []).map((x) => ({ key: x.key, v: LV.vOfKey(x.key), ms: x.ms || 0 })).filter((x) => x.v != null).sort((a, b) => a.v - b.v);
+  k.ranges.done = LV.mergeRanges(k.ranges.done.concat((r && r.ranges) || []));
+  k.lines = ((r && r.lines) || []).filter((l) => l && l.text && l.end > l.v);
+  k.linesRev++;
+  k.loaded = true;
+  kvDecide();
+}
+
+// Every 100 ms and on every clock: covered or not, connect or not, grow the heard range, play what is due.
+function kvDecide() {
+  const k = kv;
+  if (!k || k.off || !lvRunning || !k.loaded || !k.hist.length) return;
+  const now = wallNow(), s = LV.sampleAt(k.hist, now), t = LV.videoAt(k.hist, now);
+  if (!s || t == null) return;
+  const ranges = LV.allRanges(k.ranges);
+  const cov = LV.covered(ranges, t);
+  if (cov !== k.covered) {
+    k.covered = cov; k.coveredSince = cov ? Date.now() : 0;
+    applyLiveSync(); // the original plays on time under the kept voice, held back under the live one
+    lvState(true);
+  }
+  const rec = !cov && !!(lvWs && lvWs.readyState === WebSocket.OPEN && lvOpened);
+  if (rec !== k.rec) { k.rec = rec; LV.ingest(k.hist, { ...s, wall: now, videoMs: t, rec }, now); }
+  if (!cov && !lvWs) connectLive(); // a part never heard: Google again (one handshake, about a second)
+  // Covered for a while with a session open: close it, so a second viewing really talks to nobody.
+  if (cov && lvWs && lvOpened && Date.now() - k.coveredSince > 20000 && lvWs.readyState === WebSocket.OPEN) { try { lvWs.close(1000, "kept voice"); } catch {} }
+  kvResolveLines(k);
+  if (LV.growRange(k.ranges, k.hist, now, lvLagMs)) {
+    if (k.ranges.open && k.ranges.open.base !== k.base) k.ranges.open = null;
+    k.rangesDirty = true;
+  }
+  if ((k.rangesDirty || k.linesDirty) && Date.now() - k.rangesSavedAt > 5000) kvSaveRanges(k);
+  kvSendKept(k, ranges); // paused too: a seek while paused lands on its kept line
+  if (s.paused) return;
+  kvReplay(t, s.rate || 1, ranges);
+}
+
+function kvReplay(t, rate, ranges) {
+  const k = kv;
+  const kept = k.items.filter((it) => LV.inRanges(ranges, it.v));
+  // Decode ahead (−5 s … +30 s) and let go of what is far behind.
+  const want = kept.filter((it) => it.v + it.ms > t - 5000 && it.v < t + 30000);
+  kvFetch(want.filter((it) => !k.decoded.has(it.key) && !k.loading.has(it.key)).map((it) => it.key));
+  if (k.decoded.size > 60) for (const key of [...k.decoded.keys()]) if (!want.some((it) => it.key === key)) k.decoded.delete(key);
+  const ctx = ensureOut();
+  for (const d of LV.due(kept, t, k.shift, 400)) {
+    const key = d.item.key;
+    if (k.playing.has(key) || k.started.has(key + "@" + k.round)) continue;
+    const rec = k.decoded.get(key);
+    if (!rec) continue;
+    const src = ctx.createBufferSource();
+    src.buffer = rec.buf;
+    src.playbackRate.value = rate;
+    src.connect(ctx.destination);
+    const inS = Math.max(0, (d.at - t) / rate / 1000), off = d.offsetMs / 1000;
+    if (off >= rec.buf.duration) continue;
+    src.start(ctx.currentTime + inS, off);
+    k.started.add(key + "@" + k.round);
+    k.playing.set(key, { src });
+    lvLastActivityAt = Date.now(); // a replay is not idle
+    if (lvLiveGain) lvLiveGain.gain.setTargetAtTime(0, ctx.currentTime + inS, 0.05); // Live's own voice steps aside
+    src.onended = () => {
+      if (kv !== k) return;
+      k.playing.delete(key);
+      if (!k.playing.size && lvLiveGain && lvCtxOut) lvLiveGain.gain.setTargetAtTime(1, lvCtxOut.currentTime, 0.1);
+    };
+  }
+}
+
+// The voice's words on replay: where the kept voice plays, its kept lines go to the tab as timed cues
+// (shared/livevoice.js cuesOf) and the tab's subtitle engine shows them on the video's time, with the same
+// nudge as the voice, so the text and the voice are one. Sent when the playhead enters a kept part, when a
+// line is added there, and {covered: false} when it leaves; the first viewing grows its line as before.
+// Sent again every 10 s while on: a tab reloaded inside a kept part has nothing until it hears it (the tab only
+// re-reads the list when it changed).
+function kvSendKept(k, ranges) {
+  const on = !!(k.covered && k.lines.length);
+  const sig = on ? k.base + "|" + k.linesRev + "|" + k.items.length + "|" + ranges.length : "";
+  if (sig === k.keptSig && !(on && Date.now() - (k.keptAt || 0) > 10000)) return;
+  k.keptSig = sig; k.keptAt = Date.now();
+  const cues = on ? LV.cuesOf(k.lines, k.items, ranges) : [];
+  chrome.runtime.sendMessage({ type: "LIVE_KEPT", covered: on, base: k.base, target: k.target, cues }).catch(() => {});
+}
+
+function kvStopAll() {
+  const k = kv;
+  if (!k) return;
+  for (const p of k.playing.values()) { try { p.src.onended = null; p.src.stop(); } catch {} }
+  k.playing.clear();
+  k.round++; // what was cut off may start again (from where the video now is)
+  if (lvLiveGain && lvCtxOut) lvLiveGain.gain.setTargetAtTime(1, lvCtxOut.currentTime, 0.1);
+}
+
+async function kvFetch(keys) {
+  const k = kv;
+  if (!keys.length) return;
+  keys = keys.slice(0, 8);
+  keys.forEach((x) => k.loading.add(x));
+  const r = await chrome.runtime.sendMessage({ type: "LIVE_VOICE_GET", keys }).catch(() => null);
+  for (const key of keys) {
+    const val = r && r.items && r.items[key];
+    try { if (val && kv === k) k.decoded.set(key, { buf: await kvDecode(val), text: val.text || "" }); } catch (e) { console.warn("[SubVibe live] kept voice unreadable", key, e && e.message); }
+    k.loading.delete(key);
+  }
+}
+
+// "Forget it" in the popup: this video's kept voice goes (all languages). The capture page drops what it holds
+// first, so a sentence still being written can't bring it back; the background deletes when Live is off.
+function kvForget(prefix) {
+  const k = kv;
+  if (!k || !prefix) return;
+  if (k.base && (k.base + ":live:").startsWith(prefix)) {
+    kvStopAll();
+    k.items = []; k.decoded.clear(); k.ranges = { open: null, done: [] }; k.rangesDirty = false;
+    k.lines = []; k.pendLines = []; k.linesDirty = false; k.linesRev++;
+    k.covered = false; applyLiveSync(); kvSendKept(k, []);
+  }
+  k.putQ = k.putQ.then(() => chrome.runtime.sendMessage({ type: "AUDIO_DELETE", prefix }).catch(() => {}));
+}
+
+// ── keeping ──
+function kvOnset(blockMs) {
+  const k = kv;
+  if (!k || k.off || !k.hist.length) return;
+  const wall = wallNow() - blockMs; // the speech began somewhere in the 100 ms block that showed it
+  const v = LV.videoAt(k.hist, wall), s = LV.sampleAt(k.hist, wall);
+  if (v == null || !s || s.paused) return;
+  k.onsets.push({ wall, v, base: k.base });
+  while (k.onsets.length && k.onsets[0].wall < wall - 12000) k.onsets.shift();
+}
+
+function kvPiece(f, ms, voiced) {
+  const k = kv;
+  if (!k || k.off) return;
+  const wasOpen = k.cut.open();
+  const u = k.cut.push({ voiced, ms, wall: wallNow(), f: f.slice() });
+  if (!wasOpen && k.cut.open()) k.textFrom = lvTurn.out.length; // the voice's words from here on are this sentence's
+  if (u) kvStore(u, k);
+}
+function kvText() {
+  const k = kv;
+  if (!k || k.off) return;
+  if (lvTurn.out.length < k.outFrom || lvTurn.orig.length < k.origFrom) { k.outFrom = 0; k.origFrom = 0; } // a new turn began
+  if (!k.line) k.line = { firstWall: wallNow(), lastWall: 0, text: "" };
+  const out = lvTurn.out.slice(k.outFrom), orig = lvTurn.orig.slice(k.origFrom);
+  k.line.text = out; k.line.orig = orig;
+  // A turn ends only at a pause in speech; in a talk or a film that can be minutes. It is kept in pieces as it
+  // grows (shared/livevoice.js pieceCut, at a settled sentence end), so a rewind finds its words.
+  const c = LV.pieceCut(out, orig);
+  if (c) {
+    const now = wallNow();
+    k.pendLines.push({ firstWall: k.line.firstWall, lastWall: now, text: out.slice(0, c.out).trim(), orig: orig.slice(0, c.orig).trim() });
+    k.outFrom += c.out; k.origFrom += c.orig;
+    k.line = { firstWall: now, lastWall: 0, text: out.slice(c.out), orig: orig.slice(c.orig) };
+  }
+  if (!k.cut.open()) return;
+  if (lvTurn.out.length < k.textFrom) k.textFrom = 0; // a new turn began
+  k.cut.text(lvTurn.out.slice(k.textFrom).trim());
+}
+
+// A turn of the transcript finished (sendLiveText final), or a seek or a stop cut it (ready: its voice is closed
+// already, no need to wait): the rest of it after the pieces kept so far waits until its sentences are placed.
+function kvLineDone(ready) {
+  const k = kv;
+  if (!k || k.off) return;
+  const l = k.line;
+  const out = String(lvTurn.out || "").slice(k.outFrom).trim(), orig = String(lvTurn.orig || "").slice(k.origFrom).trim();
+  k.line = null; k.outFrom = 0; k.origFrom = 0;
+  if (ready) for (const p of k.pendLines) p.ready = true; // the voice is closed: earlier pieces first, in order
+  if (!l || !out) return;
+  l.lastWall = wallNow(); l.text = out; l.orig = orig;
+  if (ready) l.ready = true;
+  k.pendLines.push(l);
+}
+function kvResolveLines(k) {
+  if (!k.pendLines.length) return;
+  const now = wallNow();
+  k.pendLines = k.pendLines.filter((l) => {
+    if (!l.ready && now - l.lastWall < 3000) return true; // its last sentence may still be closing
+    const span = LV.spanOf(k.placed, l);
+    if (span && span.base === k.base) { k.lines = LV.mergeLines(k.lines, { v: span.v, end: span.end, text: l.text.slice(0, 1000), orig: (l.orig || "").slice(0, 1000) }); k.linesDirty = true; k.linesRev++; }
+    return false;
+  });
+}
+
+async function kvStore(u, k) {
+  const p = LV.place(u, { onsets: k.onsets, lagMs: lvLagMs, hist: k.hist, prev: k.prev });
+  const last = u.pieces[u.pieces.length - 1];
+  k.prev = p ? { cut: u.cut, endWall: last.wall, v: p.v, ms: u.ms, base: p.base } : null;
+  if (!p || !p.base || u.ms < 250) return; // a sentence we can't place is played, not kept
+  k.placed.push({ firstWall: u.firstWall, v: p.v, ms: u.ms, base: p.base });
+  while (k.placed.length && k.placed[0].firstWall < wallNow() - 60000) k.placed.shift();
+  const n = u.pieces.reduce((a, x) => a + x.f.length, 0), f32 = new Float32Array(n);
+  let o = 0; for (const x of u.pieces) { f32.set(x.f, o); o += x.f.length; }
+  const target = k.target;
+  const key = LV.keyOf(p.base, target, p.v);
+  let enc;
+  try { enc = await kvEncode(f32); } catch (e) { console.warn("[SubVibe live] encode", e && e.message); return; }
+  const val = { ...enc, ms: Math.round(n / 24), v: p.v, how: p.how, text: String(u.text || "").slice(0, 400), createdAt: new Date().toISOString() };
+  const sameVideo = k.base === p.base;
+  const drops = sameVideo ? LV.replaced(k.items, p.v, val.ms).map((it) => it.key).filter((x) => x !== key) : [];
+  if (sameVideo) {
+    k.items = k.items.filter((it) => !drops.includes(it.key) && it.key !== key).concat({ key, v: p.v, ms: val.ms }).sort((a, b) => a.v - b.v);
+    k.decoded.delete(key);
+  }
+  k.putQ = k.putQ.then(() => chrome.runtime.sendMessage({ type: "LIVE_VOICE_PUT", puts: [[key, val]], drops }).catch(() => {}));
+}
+
+function kvSaveRanges(k, force) {
+  if (!k || !k.base) return;
+  if (force) kvResolveLines(k);
+  if (!k.rangesDirty && !k.linesDirty && !force) return;
+  const ranges = LV.allRanges(k.ranges).map((r) => ({ from: Math.round(r.from), to: Math.round(r.to) }));
+  const puts = [], pre = LV.prefix(k.base, k.target), at = new Date().toISOString();
+  if (ranges.length && (k.rangesDirty || force)) puts.push([pre + ":ranges", { ranges, ms: 0, updatedAt: at }]);
+  if (k.lines.length && (k.linesDirty || force)) puts.push([pre + ":lines", { lines: k.lines, ms: 0, updatedAt: at }]);
+  k.rangesDirty = false; k.linesDirty = false; k.rangesSavedAt = Date.now();
+  if (!puts.length) return;
+  k.putQ = k.putQ.then(() => chrome.runtime.sendMessage({ type: "LIVE_VOICE_PUT", puts }).catch(() => {}));
+}
+
+// Opus at 24 kbit/s (about 11 MB an hour) through WebCodecs; raw PCM16 where the browser has no encoder.
+async function kvEncode(f32) {
+  if (kvOpusOk === null) {
+    try { kvOpusOk = typeof AudioEncoder === "function" && !!(await AudioEncoder.isConfigSupported(OPUS)).supported; } catch { kvOpusOk = false; }
+  }
+  if (!kvOpusOk) {
+    const i16 = new Int16Array(f32.length);
+    for (let i = 0; i < f32.length; i++) { const x = Math.max(-1, Math.min(1, f32[i])); i16[i] = x < 0 ? x * 0x8000 : x * 0x7fff; }
+    return { codec: "pcm16", sr: 24000, pk: [pcmToBase64(i16)] };
+  }
+  const pk = [];
+  let err = null;
+  const enc = new AudioEncoder({
+    output: (chunk) => { const b = new Uint8Array(chunk.byteLength); chunk.copyTo(b); pk.push(bytesToBase64(b)); },
+    error: (e) => { err = e; },
+  });
+  enc.configure(OPUS);
+  enc.encode(new AudioData({ format: "f32", sampleRate: 24000, numberOfFrames: f32.length, numberOfChannels: 1, timestamp: 0, data: f32 }));
+  await enc.flush();
+  enc.close();
+  if (err) throw err;
+  return { codec: "opus", sr: 24000, pk };
+}
+
+async function kvDecode(val) {
+  const ctx = ensureOut();
+  if (val.codec === "pcm16") {
+    const bytes = atob(val.pk[0] || ""), n = bytes.length >> 1;
+    const buf = ctx.createBuffer(1, Math.max(1, n), val.sr || 24000), f = buf.getChannelData(0);
+    for (let i = 0; i < n; i++) { let x = (bytes.charCodeAt(i * 2 + 1) << 8) | bytes.charCodeAt(i * 2); if (x >= 0x8000) x -= 0x10000; f[i] = x / 0x8000; }
+    return buf;
+  }
+  const parts = [];
+  let sr = val.sr || 24000, err = null, ts = 0;
+  const dec = new AudioDecoder({
+    output: (ad) => { const a = new Float32Array(ad.numberOfFrames); ad.copyTo(a, { planeIndex: 0, format: "f32-planar" }); sr = ad.sampleRate; parts.push(a); ad.close(); },
+    error: (e) => { err = e; },
+  });
+  dec.configure({ codec: "opus", sampleRate: val.sr || 24000, numberOfChannels: 1 });
+  for (const p of val.pk || []) {
+    const bin = atob(p), b = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) b[i] = bin.charCodeAt(i);
+    dec.decode(new EncodedAudioChunk({ type: "key", timestamp: ts, data: b }));
+    ts += 20000; // 20 ms packets (the encoder's default frame)
+  }
+  await dec.flush();
+  dec.close();
+  if (err) throw err;
+  const n = parts.reduce((a, x) => a + x.length, 0);
+  const buf = ctx.createBuffer(1, Math.max(1, n), sr), f = buf.getChannelData(0);
+  let o = 0; for (const x of parts) { f.set(x, o); o += x.length; }
+  return buf;
+}
+
+function bytesToBase64(bytes) {
+  let bin = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+  return btoa(bin);
+}
+
+// Lab hook: put a sentence through the real encode → store path (tools/live-voice/seed.mjs).
+globalThis.__svLiveVoice = {
+  state: () => (kv ? { base: kv.base, covered: kv.covered, items: kv.items.length, ranges: LV.allRanges(kv.ranges), playing: [...kv.playing.keys()], ws: !!lvWs, shift: kv.shift, t: LV.videoAt(kv.hist, wallNow()) } : null),
+  async seed(base, target, v, seconds, hz) {
+    const n = Math.round(24000 * seconds), f = new Float32Array(n);
+    for (let i = 0; i < n; i++) f[i] = 0.2 * Math.sin((2 * Math.PI * (hz || 440) * i) / 24000);
+    const enc = await kvEncode(f);
+    await chrome.runtime.sendMessage({ type: "LIVE_VOICE_PUT", puts: [[LV.keyOf(base, target, v), { ...enc, ms: Math.round(n / 24), v, how: "seed", text: "seed " + v, createdAt: new Date().toISOString() }]] });
+    return enc.codec;
+  },
+  async seedLine(base, target, v, end, text, orig) {
+    await chrome.runtime.sendMessage({ type: "LIVE_VOICE_PUT", puts: [[LV.prefix(base, target) + ":lines", { lines: [{ v, end, text, orig: orig || "" }], ms: 0 }]] });
+  },
+  async seedRange(base, target, from, to) {
+    await chrome.runtime.sendMessage({ type: "LIVE_VOICE_PUT", puts: [[LV.prefix(base, target) + ":ranges", { ranges: [{ from, to }], ms: 0 }]] });
+  },
+};

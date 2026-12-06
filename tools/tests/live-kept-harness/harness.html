@@ -1,0 +1,34 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>SubVibe harness — Live's kept lines through the subtitle engine</title>
+<!--
+  Drives the REAL content/common.js on a fake recorded video (finite duration, a readable clock) with chrome.*
+  shimmed: Live starts, its growing line shows, then the capture page's LIVE_KEPT cues (offscreen-live.js
+  kvSendKept) hand the screen to the subtitle engine, which must show them on the video's time through play,
+  pause, seek, the voice nudge and a line added later, send nothing to a translator, and hand the screen
+  back when the kept part ends. Run: node tools/tests/run-harness.mjs <node_modules> tools/tests/live-kept-harness/harness.html
+-->
+<link rel="stylesheet" href="../../../styles/overlay.css">
+<style>
+  body { background: #111; color: #ddd; font: 14px system-ui; margin: 0; }
+  #player { position: relative; width: 800px; height: 450px; background: #000; margin: 20px auto; }
+  #vid { width: 100%; height: 100%; background: #222; }
+  #out { white-space: pre-wrap; font: 12px monospace; color: #9f9; padding: 8px; }
+</style>
+</head>
+<body>
+<div id="player"><video id="vid"></video></div>
+<pre id="out">running…</pre>
+<script src="shim.js"></script>
+<script src="../../../shared/nocaps.js"></script>
+<script src="../../../shared/title.js"></script>
+<script src="../../../shared/presets.js"></script>
+<script src="../../../shared/dossier.js"></script>
+<script src="../../../shared/textslice.js"></script>
+<script src="../../../shared/quotes.js"></script>
+<script src="../../../content/common.js"></script>
+<script src="autorun.js"></script>
+</body>
+</html>

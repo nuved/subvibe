@@ -78,7 +78,7 @@
     site: "youtube",
 
     matches() {
-      return location.hostname.endsWith("youtube.com") && location.pathname === "/watch";
+      return /(^|\.)youtube\.com$/.test(location.hostname) && location.pathname === "/watch";
     },
 
     getVideoId() {

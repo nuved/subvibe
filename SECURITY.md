@@ -3,6 +3,27 @@
 Run the local audit before every release: **`node tools/audit.mjs`** (no deps, no
 network; exits non-zero on any failure).
 
+## What checks every change automatically
+GitHub runs these on every push to `dev` and `main` and on every pull request:
+
+- **CodeQL** (`.github/workflows/codeql.yml`): GitHub's code scanner, security-extended
+  queries, over the shipped JavaScript, the community-tips Worker and the workflow files.
+  Weekly as well. Findings: Security → Code scanning.
+- **Extension rules** (`tools/tests/security.test.mjs`): no code from strings or the
+  network; a strict CSP; the store edition's permissions pinned in
+  `tools/tests/store-permissions.json` (a new permission fails until it is changed there on
+  purpose); only `tips.nimanou.com` may message the extension, with a checked token; every
+  page-message listener ignores other windows; a page-supplied URL is fetched only if it
+  is a public address, without cookies; no AI key is read in a content script; no key or
+  token in the package.
+- **The audit** above, and the tests and reproducible build in `ci.yml`.
+- **Dependabot** (`.github/dependabot.yml`): SubVibe ships no npm packages, so the only
+  third-party code is the GitHub Actions the workflows use; Dependabot proposes their
+  updates. Secret scanning and push protection are on for the repository.
+
+To report a vulnerability privately, open a
+[security advisory](https://github.com/nuved/subvibe/security/advisories/new).
+
 ## API key storage — how it's protected
 SubVibe is BYOK: you paste your own OpenAI key. It is handled with the standard,
 recommended pattern for an MV3 extension:
@@ -25,7 +46,14 @@ recommended pattern for an MV3 extension:
   Realtime WebSocket via OpenAI's documented `openai-insecure-api-key.<key>`
   subprotocol (browsers can't set WS headers) — still an extension context, still TLS.
 
-**Honest limit:** like all browser storage (including saved passwords), the key sits
+**Honest limit, content scripts:** SubVibe's own content scripts never read a key (they
+ask the worker `KEY_STATUS`, which answers yes or no). But Chrome lets an extension's
+content scripts read `chrome.storage.local`, and a content script that listens for
+setting changes receives a key's new value when you save one. So a key can reach the
+renderer of a supported video site, where only a compromised renderer could get at it.
+Moving the keys to storage content scripts cannot open is planned.
+
+**Honest limit, the disk:** like all browser storage (including saved passwords), the key sits
 on disk in your own user profile. Malware that already has read access to your OS
 profile could read it — no in-browser scheme truly defends against an already-
 compromised machine (any encryption key would have to live somewhere reachable too).

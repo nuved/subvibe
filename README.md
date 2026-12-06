@@ -13,7 +13,8 @@
 <p align="center">
   <a href="https://chromewebstore.google.com/detail/lmlnalcdaojhipggkcgdpibobbolbfne"><img src="https://img.shields.io/chrome-web-store/v/lmlnalcdaojhipggkcgdpibobbolbfne?label=Chrome%20Web%20Store&color=d1502e" alt="Chrome Web Store version"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-d1502e" alt="MIT license"></a>
-  <a href="#open-source-and-you-can-check-it"><img src="https://img.shields.io/badge/build%20step-none-2b2622" alt="No build step"></a>
+  <a href="docs/verify.md"><img src="https://img.shields.io/badge/store%20package-verifiable-2b2622" alt="The store package can be checked against this source"></a>
+  <a href="https://github.com/nuved/subvibe/actions/workflows/ci.yml"><img src="https://github.com/nuved/subvibe/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
 </p>
 
 <p align="center">
@@ -23,19 +24,20 @@
   &nbsp;·&nbsp;
   <a href="#two-editions">Two editions</a>
   &nbsp;·&nbsp;
+  <a href="docs/verify.md">Check your copy</a>
+  &nbsp;·&nbsp;
   <a href="https://nimanou.com/subvibe/privacy">Privacy</a>
 </p>
 
 ## The idea
 
-Most of what's worth watching was never dubbed into your language, and its subtitles rarely
-include it either. SubVibe hands that choice to the person watching. It sits inside the player,
-reads the video's caption track or listens to the tab's sound, and gives you the video in your
-language while it plays: spoken, written, or both.
+Most of what's worth watching was never dubbed into your language. SubVibe sits inside the player,
+reads the video's captions or listens to the tab's sound, and gives you the video in your language
+while it plays: spoken, written, or both.
 
 Nothing sits in the middle. The extension calls the provider whose key you entered (OpenAI,
-Anthropic or Google) straight from your browser, and every translated line is kept on your
-device, so watching something a second time is instant and free.
+Anthropic or Google) straight from your browser, and everything it translates stays on your device,
+so the second viewing is instant and free.
 
 <p align="center">
   <a href="https://www.youtube.com/watch?v=dUAj5F1kb9E">
@@ -54,23 +56,37 @@ device, so watching something a second time is instant and free.
 
 **Hear it**
 
-Press *Hear it in* your language and a voice translates the video while it plays. It listens to
-the tab's own sound, so no microphone is involved, and it's told what the video is about, so
-names and topic come out right. The voice's words also appear on the video and light up as you
-hear them. It runs on Google Gemini's live translation, in 70+ languages.
+Press *Hear it in* your language and a voice interprets the video as it plays, from the tab's own
+sound, no microphone. It's told what the video is about, so names come out right, and its words
+appear on the video, lighting up as you hear them. The voice is kept on your device: rewind or watch
+again and it plays right on the picture, in sync, without calling Google. Google Gemini, 70+ languages.
 </td>
 <td width="50%" valign="top">
 <img src="tools/store-screenshots/store-subtitles-1280x800.png" alt="The SubVibe popup on the Subtitles tab: translate into Persian, with the engine and model choice.">
 
 **Read it**
 
-SubVibe fetches the whole caption track up front and translates the lines ahead of the playhead,
-so each one is ready before you reach it. Cues are tied to the exact playback time: scrub, pause,
-rewatch, they follow. A toolbar badge shows how far ahead it's ready. 70+ languages, with
-right-to-left support (Persian, Arabic, Hebrew, Urdu) and a bundled Persian font.
+SubVibe takes the whole caption track and translates ahead of the playhead, so every line is ready
+before you reach it, tied to the exact playback time: scrub, pause, rewatch, it follows. 70+
+languages, right to left done properly (Persian, Arabic, Hebrew, Urdu), with a bundled Persian font.
 </td>
 </tr>
 </table>
+
+## New in 1330.6
+
+- **The live voice, in sync the second time.** What you've heard is kept, tied to the video's
+  time. Rewind 30 seconds and the voice starts with the speaker; no lag, no cost.
+  *Earlier / Later* moves it, per video.
+- **Its words are real subtitles on replay:** on time, in your style, with the word highlight.
+  Pausing holds the voice and the line together.
+- **Check your copy.** One command proves the store's package is this source, file by file.
+  Releases are reproducible and attested by GitHub ([how](docs/verify.md)).
+- **Checked on every change:** GitHub's CodeQL scanner and SubVibe's own safety tests
+  ([SECURITY.md](SECURITY.md)). The first scan caught Chinese, Japanese and Korean lines shown
+  right to left; fixed.
+
+All changes: [CHANGELOG](CHANGELOG.md) and the [release notes](https://github.com/nuved/subvibe/releases).
 
 ## Good for learning a language
 
@@ -78,15 +94,12 @@ right-to-left support (Persian, Arabic, Hebrew, Urdu) and a bundled Persian font
 <tr>
 <td width="50%" valign="top">
 
-Show the translation, the original line, or both stacked. Words light up as they're spoken,
-word-exact on auto-captions and closely estimated elsewhere, in five highlight colours.
+Show the translation, the original, or both. Words light up as they're spoken, in five highlight
+colours. Or skip translation and put your style and the highlight on the video's *own* captions,
+free, and handy to resync them to the picture.
 
-You can also skip translation: put your style and the word highlight on the video's *own*
-captions. That costs nothing, and it's a handy way to resync captions to the picture.
-
-Seven looks (Classic, YouTube, TikTok, Pill, Snapchat, Cinema, Minimal), or your own font,
-colours, outline and size. Drag each line where you want it. Languages, position, size and a
-sync nudge are remembered per video.
+Seven looks (Classic, YouTube, TikTok, Pill, Snap, Cinema, Minimal) or your own font, colours and
+size. Drag a line anywhere. Language, position, size and sync are remembered per video.
 </td>
 <td width="50%" valign="top">
 <img src="tools/store-screenshots/store-style-1280x800.png" alt="The Style tab in the dark theme: a subtitle preview, the looks, and the word highlight colours.">
@@ -96,185 +109,63 @@ sync nudge are remembered per video.
 
 ## Also in the box
 
-- Film mode reads the translated subtitles aloud, for the videos you'd rather listen to.
-- The Library keeps every translated video on your device. A replay makes no provider calls
-  (DevTools ▸ Network shows it).
-- A cost meter shows what today's watching cost. You pay your provider directly, usually cents
-  an hour, and SubVibe bills nothing.
-- A sync dock for time-shifted live streams. Recorded videos stay in sync by themselves.
-- A light and a dark theme.
-
-## New in 1330.5
-
-- The live voice runs on Google's newest Gemini live-translation model, and it's told what the
-  video is about before it starts.
-- While the voice speaks, its words appear on the video and light up as you hear them, so what
-  you read is what you hear.
-- A new look: a calm light theme, a dark theme, and the live voice on top, one click away.
-- Word highlight in five colours, with a preview of your subtitles right in the settings.
-- A setup guide for language and keys, and a key check that says plainly what's wrong with a key.
-- Newer translation models to choose from.
-
-## Where it works
-
-YouTube, Netflix, Amazon Prime Video, ZDF, Deutsche Welle and Udemy. The full edition adds X and
-LinkedIn Learning. On every other page SubVibe stays inactive.
+- **Film mode** reads the translated subtitles aloud as a dubbing voice, the original kept quiet
+  underneath.
+- **The Library** keeps every translated video; a replay makes no provider calls.
+- **A cost meter** shows what today's watching cost. You pay your provider, usually cents an hour.
+- A sync dock for time-shifted live streams, and a light and a dark theme.
 
 ## Install
 
-1. **[Add SubVibe from the Chrome Web Store](https://chromewebstore.google.com/detail/lmlnalcdaojhipggkcgdpibobbolbfne).**
-2. Click the icon. The setup guide asks for your language and an API key from OpenAI, Anthropic
-   or Google. The live voice needs the Google one.
-3. Play a video. Turn the player's own captions on once so SubVibe can read the track, or press
-   *Hear it* for the voice.
+**[Add SubVibe to Chrome](https://chromewebstore.google.com/detail/lmlnalcdaojhipggkcgdpibobbolbfne)**,
+click the icon, and the setup guide asks for your language and an API key (the live voice needs a
+Google one). Works on YouTube, Netflix, Prime Video, ZDF, Deutsche Welle and Udemy; everywhere else
+it stays off.
 
-The store version is the simple one: subtitles, styles, the live voice, Film mode and the Library.
-The rest lives in the full edition, see [Two editions](#two-editions).
-
-<details>
-<summary><b>From source (the full edition)</b></summary>
-
-1. `chrome://extensions` → enable **Developer mode**.
-2. **Load unpacked** → select this folder, or the unzipped package from the
-   [latest release](https://github.com/nuved/subvibe/releases/latest).
-3. Click the icon → paste your API key, pick your language(s).
-</details>
-
-<details>
-<summary><b>Firefox (experimental)</b></summary>
-
-`./build.sh --firefox` builds a Firefox package (same source, two manifest tweaks). Load it via
-`about:debugging#/runtime/this-firefox` → **Load Temporary Add-on**. An AMO listing is planned,
-which Firefox needs for permanent installs. The live audio features are Chrome-only (Firefox has
-no offscreen API).
-</details>
-
-<details>
-<summary><b>On Android?</b></summary>
-
-Chrome for Android can't run extensions, so no extension can work there. What does work:
-
-- Firefox for Android (planned, via the AMO listing) is realistic on DRM-free sites: ZDF, DW,
-  Udemy, and YouTube in "Request desktop site" mode. Netflix and Prime Video don't allow
-  mobile-browser playback at all (app-only DRM), on any browser.
-- Chromium browsers with extension support (Quetta, Lemur, Edge Canary) can install the normal
-  Chrome build today, with the same site caveats.
-</details>
-
-## Your key, your device
-
-SubVibe has no servers of its own, no accounts, no ads and no tracking. Your API key is stored
-locally and used to call that provider directly from your browser. Subtitle text, and for the
-live voice the tab's sound, go only to the provider you configured. Nothing else leaves your
-device. → **[Privacy policy](https://nimanou.com/subvibe/privacy)**
+Full edition, Firefox and Android: [docs/install.md](docs/install.md).
 
 ## Two editions
 
-One codebase, two packages.
+One source, two packages. The store edition keeps the permissions its users already accepted, so
+an update never asks for anything new. The full edition is free on GitHub and has the extras, which
+need more permissions or are still young.
 
-| | Chrome Web Store | GitHub (zip or this folder) |
+| | Chrome Web Store | GitHub release |
 |---|---|---|
-| Subtitles, styles, Live voice, Film mode, Library | yes | yes |
-| Sites | YouTube, Netflix, Prime Video, ZDF, DW, Udemy | those, plus X and LinkedIn Learning |
-| Story board, tips, cast photos, shared tips | no | yes |
-| Learn tab, word cards, level underlines | no | yes |
-| Shot, Clip, Video to Skill, Simplify | no | yes |
-| Claude Code bridge | no | yes |
+| Subtitles, styles, the live voice, Film mode, Library | yes | yes |
+| YouTube, Netflix, Prime Video, ZDF, DW, Udemy | yes | yes |
+| X and LinkedIn Learning | | yes |
+| Story board, tips, Learn tab, word cards | | yes |
+| Shot, Clip, Video to Skill, Simplify | | yes |
+| Claude Code instead of an API key | | yes |
 
-The store edition asks for exactly the permissions and sites version 1330.2 had, so updating it
-never asks anyone to accept something new. The extras need more (starting a program on your
-computer for Claude Code, screenshots, more sites), are newer, and are less tested: to use them,
-download the zip from the [latest release](https://github.com/nuved/subvibe/releases/latest) and
-load it as described under Install. `shared/edition.js` lists what each edition leaves out.
+What the extras do: [docs/full-edition.md](docs/full-edition.md).
 
-<details>
-<summary><b>Story board</b> (YouTube, full edition)</summary>
+## Your key, your device
 
-Beside the video, above the suggestions: every chunk of the subtitles with its translation,
-following the playhead. Press ﹖ (or Explain on the playing chunk) for the tips: the passage put
-simply in its own language, grammar, and the key words with level, part of speech and forms,
-coloured by word class. Click a sentence number to hear that sentence, Repeat ↻ to loop a chunk,
-1× to listen slower, and ＋ to save a word to your Leitner boxes. "Subtitles on video: off" moves
-reading to the board, where the spoken words light up. Explanations are cached per video and per
-tips language.
-</details>
+No SubVibe servers, accounts, ads or tracking. Your key stays in your browser and goes only to the
+provider it belongs to, along with the subtitle text (or, for the live voice, the tab's sound).
+[Privacy policy](https://nimanou.com/subvibe/privacy) · [Security](SECURITY.md)
 
-<details>
-<summary><b>Translated screenshots</b> (full edition)</summary>
+## Check your copy
 
-Right-click any page → *Screenshot with SubVibe*: the visible area, the full page, a dragged
-region or one element, with the page's own text in your language (the site's fonts and layout,
-right-to-left handled). Edit a translation and re-shoot, add a clean frame, then download, copy
-or share. Shots stay on your device.
-</details>
-
-<details>
-<summary><b>Claude Code instead of an API key</b> (full edition, macOS and Linux)</summary>
-
-Translations, tips and Study cards can run on your own Claude subscription through Claude Code
-instead of an API key. A browser can't install a program by itself, so this takes one line in
-Terminal, once:
-
-1. Install [Claude Code](https://claude.com/claude-code), run `claude` once and log in.
-2. In the popup: **Keys → Claude Code → Copy**, paste the line into Terminal, press Enter.
-3. **Test**, then choose *Claude Code* as the translation engine.
-
-The line installs a tiny Perl bridge in `~/.subvibe/` (no Node needed) and registers it for the
-browsers it finds. Every call is logged to `~/.subvibe/bridge.log`. Everyone else keeps using an
-API key and never needs this. Details and uninstall: [bridge/README.md](bridge/README.md).
-</details>
-
-## Open source, and you can check it
-
-SubVibe has no build step. It's vanilla JS, HTML and CSS, nothing minified or bundled: the files
-in this repo are what ships and runs.
-
-<details>
-<summary><b>Reproduce the packages and compare them with your install</b></summary>
-
-Build the published packages from source:
+No build step, nothing minified: the files here are what runs. To prove the store gave you exactly
+this source:
 
 ```bash
-./build.sh --store   # → subvibe-store-v<version>.zip, the zip uploaded to the Chrome Web Store
-./build.sh           # → subvibe-v<version>.zip, the full edition attached to the GitHub release
+node tools/verify/verify.mjs              # the package the Chrome Web Store serves now
+node tools/verify/verify.mjs --installed  # the copy in your own browser
 ```
 
-Verify that the published extension matches this source:
-
-1. Chrome installs extensions *unpacked* at `…/Chrome/Default/Extensions/<id>/<version>/`.
-2. `diff -r` that folder against this repo at the matching release tag (e.g. `v1330.2.0`).
-3. For a store install two files differ, and `build.sh` shows both changes in full: `manifest.json`
-   (fewer permissions and sites) and one word in `shared/edition.js` (`"full"` → `"store"`).
-   Everything else is identical, and because nothing is minified, the diff is human-readable.
-
-The `.crx` Google *serves* is re-signed and re-packaged, so it isn't byte-identical to the upload.
-The file contents are, which is what the `diff` confirms.
-</details>
-
-<details>
-<summary><b>Project structure</b></summary>
-
-- `manifest.json`: MV3 config and permissions.
-- `background.js`: service worker with the IndexedDB cache and the provider calls (cross-origin
-  lives here, never in a content script).
-- `content/common.js`: the engine. Detects the source, builds per-language cues, renders and
-  syncs the overlay.
-- `content/adapters/*`: per-site caption acquisition (YouTube, Netflix, ZDF, DW, Prime, Udemy, X,
-  LinkedIn Learning).
-- `content/subs-intercept.js`: MAIN-world subtitle/segment sniffer and page-world playhead relay.
-- `offscreen-live.js`: the live voice's audio session (tab capture ↔ Gemini ↔ playback).
-- `popup.html` / `popup.js`: settings (keys, languages, appearance, per-video).
-- `shared/`, `styles/`, `fonts/`, `icons/`: shared data, overlay styling, RTL font, icons.
-</details>
+It compares every file with the GitHub release and prints `✓ the same`, or the files that differ.
+Details, and how to check without Node: [docs/verify.md](docs/verify.md). Working on the code:
+[docs/development.md](docs/development.md).
 
 ## License
 
-MIT, see [LICENSE](LICENSE).
-
-The word-frequency lists in `data/freq/` (used to rank words worth learning and estimate their
-level) come from [wordfreq](https://github.com/rspeer/wordfreq) by Robyn Speer and are
-CC BY-SA 4.0, see `data/freq/LICENSE.txt`. The film frame above is from
-[Sintel](https://durian.blender.org), © copyright Blender Foundation, CC BY 3.0.
+MIT, see [LICENSE](LICENSE). Word-frequency lists in `data/freq/` come from
+[wordfreq](https://github.com/rspeer/wordfreq) by Robyn Speer (CC BY-SA 4.0). The film frame is
+from [Sintel](https://durian.blender.org), © Blender Foundation, CC BY 3.0.
 
 Made by [Nimanou](https://nimanou.com). Version numbers start at 1330 in honour of the maker's
 father.

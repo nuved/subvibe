@@ -16,7 +16,7 @@
     stream: true, // tells the engine to use the live caption-scrape path
 
     matches() {
-      return location.hostname.endsWith("netflix.com") && location.pathname.startsWith("/watch");
+      return /(^|\.)netflix\.com$/.test(location.hostname) && location.pathname.startsWith("/watch");
     },
 
     getVideoId() {

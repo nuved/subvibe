@@ -1,0 +1,33 @@
+{
+  "permissions": [
+    "offscreen",
+    "storage",
+    "tabCapture",
+    "unlimitedStorage"
+  ],
+  "optional_permissions": [],
+  "host_permissions": [
+    "https://*.dw.com/*",
+    "https://*.netflix.com/*",
+    "https://*.udemy.com/*",
+    "https://*.udemycdn.com/*",
+    "https://*.youtube.com/*",
+    "https://*.zdf.de/*",
+    "https://api.anthropic.com/*",
+    "https://api.openai.com/*",
+    "https://generativelanguage.googleapis.com/*",
+    "https://www.amazon.de/gp/video/*",
+    "https://www.primevideo.com/*"
+  ],
+  "optional_host_permissions": [],
+  "content_script_matches": [
+    "https://*.dw.com/*",
+    "https://*.netflix.com/*",
+    "https://*.udemy.com/*",
+    "https://*.youtube.com/*",
+    "https://*.zdf.de/*",
+    "https://www.amazon.de/gp/video/*",
+    "https://www.primevideo.com/*"
+  ],
+  "externally_connectable": null
+}

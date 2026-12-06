@@ -30,6 +30,7 @@
       onMessage: { addListener() {} },
       sendMessage: (msg, cb) => {
         let r = { ok: true };
+        if (msg && msg.type === "KEY_STATUS") r = { gemini: !!settings.geminiKey, openai: !!settings.apiKey, anthropic: !!settings.anthropicKey }; // the worker answers yes/no, never the key
         if (msg && msg.type === "FETCH_SUBS") {
           const lang = /[?&]lang=(\w+)/.exec(msg.url || "");
           window.__fetchLog.push(msg.url);

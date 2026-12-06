@@ -114,7 +114,8 @@ const STATES = [
   ["live running, folds open", () => {
     liveIsMine = true;
     liveNoteShow('You are interpreting the sound of a video into Persian for one listener who is watching it. The video is titled "LIVE: Breaking News".');
-    liveUI(true, "Speaking Persian. The voice runs 0.5 s behind.");
+    liveUI(true, "Playing the kept Persian voice on the picture. Nothing is sent to Google.");
+    if (typeof liveKeptUI === "function") liveKeptUI({ on: true, keptSecs: 372, shift: 0, connected: false }); // the kept voice's − / + row
     document.querySelectorAll('[data-pane="translate"] details').forEach((d) => { d.removeAttribute("name"); d.open = true; });
     const live = document.getElementById("liveSettingsFold"), kept = live.cloneNode(true); kept.open = true; live.replaceWith(kept); // a copy has no listeners: it stays open beside the others // name="…" makes them an accordion: one at a time
   }],

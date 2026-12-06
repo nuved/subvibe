@@ -49,17 +49,16 @@ no tracking. Translated videos are cached on your device, so replays are free.
 
 New in this version
 
-• Live Translate runs on Google's newest Gemini live-translation model, and
-  it is told what the video is about, so it knows the names and the topic
-• While the live voice speaks, its words appear on the video and light up
-  as you hear them, so what you read is what you hear
-• A new look: a calm light theme, a dark theme, and Live Translate on top,
-  one click away
-• Word highlight in five colours, with a preview of your subtitles right in
-  the settings
-• A setup guide for language and keys, and a key check that says plainly
-  what is wrong with a key
-• Newer translation models to choose from
+• The live voice stays in sync on a second viewing: SubVibe keeps the
+  translated voice on your device, tied to the video's time, and plays it
+  right on the picture when you rewind or watch again, with no connection
+  and no cost
+• Earlier / Later moves the voice and its words together, remembered for
+  each video
+• On replay the voice's words are real subtitles: on time, in your style,
+  with the word highlight
+• Pausing the video holds the voice and the line; long speeches are kept
+  whole
 
 Two ways to follow a video
 
@@ -78,8 +77,8 @@ More of what it does
   position; drag the subtitles anywhere. Styling and karaoke also work on the
   video's own original captions, with no translation and no cost — handy for
   learners, or just to resync captions to the picture.
-• Film mode — a voice reads the translated subtitles aloud, for the videos
-  you would rather listen to
+• Film mode — a dubbing voice in your language for films that have
+  subtitles, for the videos you would rather listen to
 • Bring your own key — nothing is billed by SubVibe; you pay your provider
   directly, usually cents an hour
 • Sync dock for time-shifted live streams; recorded videos stay frame-exact
@@ -101,6 +100,10 @@ Your keys and your cache never leave your device. Subtitle text, and for Live
 Translate the tab's sound, go only to the AI provider you configured, with
 your own key. No analytics, no tracking, no middleman. Full policy: see the
 Privacy link on this page.
+
+Open source: every file of this extension can be checked against the public
+code on GitHub (nuved/subvibe) with one command, so you know you run exactly
+what is published there.
 
 Made with care by an independent developer. Version numbers honor the maker's
 father — that's why they start at 1330.

@@ -42,7 +42,7 @@
     stream: true,
 
     matches() {
-      return location.hostname.endsWith("dw.com") && !!document.querySelector("video");
+      return /(^|\.)dw\.com$/.test(location.hostname) && !!document.querySelector("video");
     },
 
     getVideoEl() {

@@ -53,3 +53,17 @@ test("one word longer than the row is still shown", () => {
   const r = step(st, "Donaudampfschifffahrtsgesellschaft", most);
   assert.equal(r.to - r.from, 1);
 });
+
+test("a full row turns at a clause end in its second half; the words after it start the next row", () => {
+  const most30 = (words, from) => { let k = words.length - from; while (k > 1 && words.slice(from, from + k).join(" ").length > 30) k--; return k; };
+  const st = { src: "", from: 0, n: 0 };
+  const text = "alles, was ich sehe, gefällt mir, kaufe ich";
+  let r = step(st, text, most30);
+  assert.equal(shown(text, r), "alles, was ich sehe, gefällt");
+  r = step(st, text, most30);
+  assert.equal(shown(text, r), "gefällt mir, kaufe ich", "not 'mir, kaufe ich': the phrase after the comma moves together");
+  const st2 = { src: "", from: 0, n: 0 }, t2 = "Ja, und dann gehen wir nach Hause zurück heute";
+  step(st2, t2, most30); r = step(st2, t2, most30);
+  assert.equal(shown(t2, r).split(" ")[0], "Hause", "a comma in the first half is not used: the row turns where it was full");
+});
+
