@@ -179,3 +179,9 @@ test("a finished line spans the kept sentences spoken with it; a new copy replac
   const lines = [{ v: 40000, end: 45000, text: "a" }, { v: 50500, end: 53000, text: "old" }];
   assert.deepEqual(L.mergeLines(lines, { v: 50000, end: 54000, text: "new" }).map((l) => l.text), ["a", "new"]);
 });
+
+test("a kept line pages its spoken words too", () => {
+  const lines = [{ v: 0, end: 4000, text: "a b", orig: "eins zwei drei vier" }];
+  assert.equal(L.lineAt(lines, 100, 0, 90, "orig"), "eins zwei drei vier");
+  assert.equal(L.lineAt([{ v: 0, end: 4000, text: "a b" }], 100, 0, 90, "orig"), null, "older lines have no spoken words");
+});

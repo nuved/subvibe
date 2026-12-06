@@ -177,12 +177,12 @@
   }
   // The page to show at video time t: the line covering t (held 1.5 s after its last sentence), and the page
   // whose share of the words matches the share of the line's time gone by. null = nothing to show.
-  function lineAt(lines, t, shiftS, cap) {
+  function lineAt(lines, t, shiftS, cap, field) {
     const sh = clampShift(shiftS) * 1000;
     for (const l of lines) {
       const a = l.v + sh, b = Math.max(l.end, l.v + 1000) + sh;
       if (t < a || t >= b + 1500) continue;
-      const ps = pages(l.text, cap || 90);
+      const ps = pages(l[field || "text"], cap || 90);
       if (!ps.length) return null;
       const f = Math.min(1, (t - a) / (b - a));
       let pick = ps[0];

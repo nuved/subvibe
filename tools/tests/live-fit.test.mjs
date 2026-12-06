@@ -6,7 +6,7 @@ import vm from "node:vm";
 
 const src = fs.readFileSync(new URL("../../content/common.js", import.meta.url), "utf8");
 const block = src.slice(src.indexOf("// LIVE-FIT-BEGIN"), src.indexOf("// LIVE-FIT-END"));
-const ctx = {}; vm.createContext(ctx); vm.runInContext(block + "\nthis.liveFitStep = liveFitStep;", ctx);
+const ctx = {}; vm.createContext(ctx); vm.runInContext(block + "\nthis.liveFitStep = liveFitStep; this.liveTail = liveTail;", ctx);
 const step = ctx.liveFitStep;
 // A row that holds 20 characters.
 const most = (words, from) => { let k = words.length - from; while (k > 1 && words.slice(from, from + k).join(" ").length > 20) k--; return k; };
@@ -65,4 +65,14 @@ test("a full row turns at a clause end in its second half; the words after it st
   const st2 = { src: "", from: 0, n: 0 }, t2 = "Ja, und dann gehen wir nach Hause zurück heute";
   step(st2, t2, most30); r = step(st2, t2, most30);
   assert.equal(shown(t2, r).split(" ")[0], "Hause", "a comma in the first half is not used: the row turns where it was full");
+});
+
+test("paused: the spoken line shows its last sentences whole, from a sentence start", () => {
+  const tail = ctx.liveTail;
+  assert.equal(tail("Hm. Und weißt du?", 200), "Hm. Und weißt du?");
+  const long = "Ich gehe rein und die Jagd beginnt. Alles, was ich sehe, kaufe ich. Hm. Und weißt du, was mir gerade einfällt?";
+  assert.equal(tail(long, 70), "Alles, was ich sehe, kaufe ich. Hm. Und weißt du, was mir gerade einfällt?".length <= 70 ? "x" : "Hm. Und weißt du, was mir gerade einfällt?");
+  const one = "und dann gehen wir alle zusammen nach Hause und kochen etwas Schönes für den Abend";
+  const r = tail(one, 40);
+  assert.ok(r.startsWith("… ") && r.length <= 42 && one.endsWith(r.slice(2)), r);
 });

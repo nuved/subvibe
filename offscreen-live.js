@@ -698,10 +698,15 @@ function kvReplay(t, rate, ranges) {
 // lineAt), sent like Live's own lines. The first viewing can only grow a line word by word as it arrives.
 function kvShowLine(k, t, ranges) {
   if (!k.covered) { k.shownText = null; return; }
-  const txt = LV.lineAt(k.lines.filter((l) => LV.inRanges(ranges, l.v)), t, k.shift, 90);
-  if (!txt || txt === k.shownText) { if (!txt) k.shownText = null; return; }
-  k.shownText = txt;
-  chrome.runtime.sendMessage({ type: "LIVE_TEXT", original: "", translated: txt, partial: false }).catch(() => {});
+  const lines = k.lines.filter((l) => LV.inRanges(ranges, l.v));
+  const txt = LV.lineAt(lines, t, k.shift, 90);
+  // The spoken line too (kept since 2026-12-06): a learner reads the original with the voice on a second viewing.
+  // Paged a little shorter, the original is usually the big line.
+  const orig = txt ? LV.lineAt(lines, t, k.shift, 70, "orig") || "" : "";
+  const both = txt ? orig + "\n" + txt : null;
+  if (!txt || both === k.shownText) { if (!txt) k.shownText = null; return; }
+  k.shownText = both;
+  chrome.runtime.sendMessage({ type: "LIVE_TEXT", original: orig, translated: txt, partial: false }).catch(() => {});
 }
 
 function kvStopAll() {
@@ -763,7 +768,7 @@ function kvText() {
   const k = kv;
   if (!k || k.off) return;
   if (!k.line) k.line = { firstWall: wallNow(), lastWall: 0, text: "" };
-  k.line.text = lvTurn.out;
+  k.line.text = lvTurn.out; k.line.orig = lvTurn.orig;
   if (!k.cut.open()) return;
   if (lvTurn.out.length < k.textFrom) k.textFrom = 0; // a new turn began
   k.cut.text(lvTurn.out.slice(k.textFrom).trim());
@@ -773,7 +778,7 @@ function kvText() {
 function kvLineDone() {
   const k = kv;
   if (!k || k.off || !k.line) return;
-  k.line.lastWall = wallNow(); k.line.text = String(lvTurn.out || "").trim();
+  k.line.lastWall = wallNow(); k.line.text = String(lvTurn.out || "").trim(); k.line.orig = String(lvTurn.orig || "").trim();
   if (k.line.text) k.pendLines.push(k.line);
   k.line = null;
 }
@@ -783,7 +788,7 @@ function kvResolveLines(k) {
   k.pendLines = k.pendLines.filter((l) => {
     if (now - l.lastWall < 3000) return true; // its last sentence may still be closing
     const span = LV.spanOf(k.placed, l);
-    if (span && span.base === k.base) { k.lines = LV.mergeLines(k.lines, { v: span.v, end: span.end, text: l.text.slice(0, 1000) }); k.linesDirty = true; }
+    if (span && span.base === k.base) { k.lines = LV.mergeLines(k.lines, { v: span.v, end: span.end, text: l.text.slice(0, 1000), orig: (l.orig || "").slice(0, 1000) }); k.linesDirty = true; }
     return false;
   });
 }
@@ -894,8 +899,8 @@ globalThis.__svLiveVoice = {
     await chrome.runtime.sendMessage({ type: "LIVE_VOICE_PUT", puts: [[LV.keyOf(base, target, v), { ...enc, ms: Math.round(n / 24), v, how: "seed", text: "seed " + v, createdAt: new Date().toISOString() }]] });
     return enc.codec;
   },
-  async seedLine(base, target, v, end, text) {
-    await chrome.runtime.sendMessage({ type: "LIVE_VOICE_PUT", puts: [[LV.prefix(base, target) + ":lines", { lines: [{ v, end, text }], ms: 0 }]] });
+  async seedLine(base, target, v, end, text, orig) {
+    await chrome.runtime.sendMessage({ type: "LIVE_VOICE_PUT", puts: [[LV.prefix(base, target) + ":lines", { lines: [{ v, end, text, orig: orig || "" }], ms: 0 }]] });
   },
   async seedRange(base, target, from, to) {
     await chrome.runtime.sendMessage({ type: "LIVE_VOICE_PUT", puts: [[LV.prefix(base, target) + ":ranges", { ranges: [{ from, to }], ms: 0 }]] });

@@ -3960,7 +3960,13 @@
   // Takes over the overlay like audio mode does; the translated text arrives
   // ready, so no TRANSLATE calls happen here. LIVE_STATE {running:false}
   // hands the overlay back to the normal engine.
-  let liveMode = false, liveIdleT = 0;
+  let liveMode = false, liveIdleT = 0, liveIdleFrom = 0, liveLast = null, livePausedShown = false;
+  // The person paused (not a buffering stall): the content world reads the element, MSE players the page-world clock.
+  function livePausedNow() {
+    const v = liveClockVid || liveVideoEl(adapter && adapter.getVideoEl ? adapter.getVideoEl() : null);
+    const own = v && v.currentTime * 1000 >= 50;
+    return own ? !!v.paused : mainClockMs != null ? !!mainClockPaused : !!(v && v.paused);
+  }
   // Voice-only live: when the engine already runs PERFECT-SYNC subtitles
   // (cueListActive), the live session contributes just the translated VOICE —
   // the engine keeps the screen, its timing, and the karaoke sweep. The
@@ -4018,6 +4024,16 @@
     st.n = k;
     return { from: st.from, to: st.from + k, waiting: st.from + k < words.length };
   }
+  // The last sentences of a line, about cap characters, from a sentence start: what a paused video shows.
+  function liveTail(text, cap) {
+    text = String(text || "").trim();
+    if (text.length <= cap) return text;
+    const parts = text.match(/[^.!?\u061f\u3002\u2026]+[.!?\u061f\u3002\u2026]*["')\]]?\s*/g) || [text];
+    let out = "";
+    for (let i = parts.length - 1; i >= 0; i--) { if (out && parts[i].length + out.length > cap) break; out = parts[i] + out; }
+    if (out.length > cap) { out = out.slice(out.length - cap); const sp = out.indexOf(" "); if (sp > 0) out = "… " + out.slice(sp + 1); }
+    return out.trim();
+  }
   // LIVE-FIT-END
   const liveFit = { __orig: { src: "", from: 0, n: 0 }, __live: { src: "", from: 0, n: 0 } };
   let liveFitT = 0;
@@ -4068,7 +4084,7 @@
   function liveSungTick(key) {
     const sg = liveSung[key];
     sg.t = 0;
-    if (!liveMode) return;
+    if (!liveMode || livePausedShown) return; // paused: the lines are plain and whole
     if (sg.to < sg.total) { sg.to++; liveSungPaint(document.querySelector('#copilot-subs .copilot-subs__line[data-cs-key="' + key + '"]'), key); }
     if (sg.to < sg.total) sg.t = setTimeout(() => liveSungTick(key), liveSungPace(sg.total - sg.to));
   }
@@ -4080,14 +4096,24 @@
     overlay.classList.add("copilot-live");
     const rows = overlay.querySelectorAll(".copilot-subs__line");
     const ro = rows[0], rt = rows[1];
+    liveLast = { orig, out };
+    // Paused: time to read. Both lines show whole (the spoken one from its sentence start, wrapping to a second
+    // row), not the one-row window that follows the voice (operator, 2026-12-06: "I stopped the film and the
+    // German subtitle went away ... you can't understand, learn and practise like this").
+    const paused = livePausedNow();
+    overlay.classList.toggle("sv-paused", paused);
     // Subtitles "Off" means off here too: the voice goes on, nothing is written on the video.
     if (!settings.enabled) { rows.forEach((r) => (r.style.display = "none")); return; }
     let waiting = false; // words that did not fit the row yet
     if (ro) {
-      if (settings.origWanted && orig) { ro.style.display = "block"; ro.dir = isRTL(orig) ? "rtl" : "ltr"; waiting = liveFitLine(ro, "__orig", orig) || waiting; }
+      if (settings.origWanted && orig && paused) { ro.style.display = "block"; ro.dir = isRTL(orig) ? "rtl" : "ltr"; setLineText(ro, liveTail(orig, 200)); }
+      else if (settings.origWanted && orig) { ro.style.display = "block"; ro.dir = isRTL(orig) ? "rtl" : "ltr"; waiting = liveFitLine(ro, "__orig", orig) || waiting; }
       else ro.style.display = "none";
     }
-    if (rt && out) { const shown = fixQ(out, settings.myLang || ""); rt.style.display = "block"; rt.dir = isRTL(shown) ? "rtl" : "ltr"; waiting = liveFitLine(rt, "__live", shown, settings.karaokeHl !== false) || waiting; }
+    if (rt && out) {
+      const shown = fixQ(out, settings.myLang || ""); rt.style.display = "block"; rt.dir = isRTL(shown) ? "rtl" : "ltr";
+      if (paused) setLineText(rt, shown); else waiting = liveFitLine(rt, "__live", shown, settings.karaokeHl !== false) || waiting;
+    }
     // The big line is anchored at its start; the small one too when it reads the same way (overlay.css, .sv-anchored).
     if (ro && rt) {
       const oOn = ro.style.display !== "none", tOn = rt.style.display !== "none";
@@ -4100,11 +4126,16 @@
     if (waiting) liveFitT = setTimeout(() => { if (liveMode) liveShow(orig, out); }, 1200);
     // A quiet room keeps the last line ~8s, then the overlay clears until the
     // next spoken line — live has no cue end times to honor.
+    // Never while paused: the lines stay to be read; the 8 s start again from play.
     clearTimeout(liveIdleT);
-    liveIdleT = setTimeout(() => {
+    const idle = () => {
+      if (livePausedNow()) { liveIdleT = setTimeout(idle, 1000); liveIdleFrom = 0; return; }
+      if (!liveIdleFrom) { liveIdleFrom = Date.now(); liveIdleT = setTimeout(idle, 8000); return; }
       const o = document.getElementById("copilot-subs");
       if (o && liveMode) o.querySelectorAll(".copilot-subs__line").forEach((r) => (r.style.display = "none"));
-    }, 8000);
+    };
+    liveIdleFrom = Date.now();
+    liveIdleT = setTimeout(idle, 8000);
   }
   // The engine reached PERFECT-SYNC while a live session runs: the cuelist
   // takes the screen back (timed lines, karaoke, cache) and the session
@@ -4135,6 +4166,9 @@
     const own = v && v.currentTime * 1000 >= 50; // MSE players read ~0 here: the page-world clock then (playheadMs)
     const paused = own ? (v.paused || v.ended || v.readyState < 3) : mainClockMs != null ? mainClockPaused : !v || v.paused;
     const live = isLiveStream === true || !!(v && v.duration === Infinity);
+    // Paused or played again: redraw the lines (whole while paused, the following row while playing).
+    const userPaused = own ? !!v.paused : mainClockMs != null ? !!mainClockPaused : !!(v && v.paused);
+    if (userPaused !== livePausedShown) { livePausedShown = userPaused; if (liveMode && liveLast) liveShow(liveLast.orig, liveLast.out); }
     chrome.runtime.sendMessage({ type: "LIVE_CLOCK", base: clipBaseId(), live, videoMs: Math.round(playheadMs(v)), rate: (v && v.playbackRate) || 1, paused: !!paused, wall: performance.timeOrigin + performance.now(), shift: liveVoiceShift }).catch(() => {});
   }
   function liveClockStart() {

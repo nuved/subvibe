@@ -36,10 +36,10 @@ try {
     await __svLiveVoice.seed(base, "fa", 12000, 0.8, 660);
     await __svLiveVoice.seedRange(base, "fa", 0, 20000);
     const words = Array.from({ length: 30 }, (_, i) => "word" + i).join(" "); // three pages of about 90 characters
-    await __svLiveVoice.seedLine(base, "fa", 10000, 12800, words);
+    await __svLiveVoice.seedLine(base, "fa", 10000, 12800, words, "Und weißt du, was mir gerade einfällt?");
     out.texts = [];
     const send = chrome.runtime.sendMessage.bind(chrome.runtime);
-    chrome.runtime.sendMessage = (m, ...rest) => { if (m && m.type === "LIVE_TEXT") out.texts.push({ v: Math.round(clock.v0 + (wallNow() - clock.w0)), text: m.translated }); return send(m, ...rest); };
+    chrome.runtime.sendMessage = (m, ...rest) => { if (m && m.type === "LIVE_TEXT") out.texts.push({ v: Math.round(clock.v0 + (wallNow() - clock.w0)), text: m.translated, orig: m.original }); return send(m, ...rest); };
     const orig = AudioBufferSourceNode.prototype.start;
     let clock = null;
     AudioBufferSourceNode.prototype.start = function (when, off) {
@@ -78,6 +78,7 @@ try {
   check("leaving the kept part opens the connection again", r.d.connects >= 1 && r.d.covered === false, "connects " + r.d.connects);
   const t = r.a.texts;
   check("replay shows the kept line whole, page by page from 10.0 s", t.length >= 3 && t[0].text.startsWith("word0 ") && near(t[0].v, 10000, 150) && t[t.length - 1].text.endsWith("word29"), JSON.stringify(t.map((x) => x.v + ":" + x.text.split(" ")[0] + "…" + x.text.split(" ").pop())));
+  check("replay shows the kept spoken line with it", t.length && t[0].orig === "Und weißt du, was mir gerade einfällt?", t.length ? JSON.stringify(t[0].orig) : "no line");
   check("no page errors", !errs.length, errs.join(" | "));
 } finally {
   await ctx.close();
