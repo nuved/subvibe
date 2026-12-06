@@ -1488,7 +1488,7 @@
         const fs = Math.max(11, (a.fontSize || 0.03) * iw);
         ctx.font = "600 " + fs + "px system-ui, -apple-system, sans-serif";
         ctx.textBaseline = "top";
-        ctx.direction = /[֐-ࣿ]/.test(a.text) ? "rtl" : "ltr";
+        ctx.direction = /[\u0590-\u08FF]/.test(a.text) ? "rtl" : "ltr";
         const [x, y] = annPt(a.at, img);
         const w = ctx.measureText(a.text).width;
         const bx = ctx.direction === "rtl" ? x - w : x;

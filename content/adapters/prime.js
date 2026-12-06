@@ -28,8 +28,8 @@
 
     matches() {
       const h = location.hostname, p = location.pathname;
-      if (h.endsWith("primevideo.com")) return true;            // dedicated Prime site = all video
-      if (h.endsWith("amazon.de") || h.endsWith("amazon.com")) return p.startsWith("/gp/video"); // scoped to the video section
+      if (/(^|\.)primevideo\.com$/.test(h)) return true;            // dedicated Prime site = all video
+      if (/(^|\.)amazon\.(de|com)$/.test(h)) return p.startsWith("/gp/video"); // scoped to the video section
       return false;
     },
 

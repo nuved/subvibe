@@ -57,7 +57,7 @@
     (a || "").split("-")[0].toLowerCase() === (b || "").split("-")[0].toLowerCase();
 
   // Hebrew, Arabic (+ supplement/extended), and Arabic presentation forms.
-  const isRTL = (s) => /[֐-ࣿיִ-﷿ﹰ-ﻼ]/.test(s || "");
+  const isRTL = (s) => /[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFC]/.test(s || "");
   // Set direction by the LINE's language, not just its text — a Persian line that
   // happens to start with a kept-in-original Latin name (e.g. "MySQL را…") must
   // still flow RTL. CSS `unicode-bidi: isolate` then renders the Latin run correctly.
@@ -67,7 +67,7 @@
   // the language code is missing ("auto" would follow the first letter, the Latin name). RTL wins when
   // its words are at least as many as the Latin ones, or when the language says RTL and any RTL word is there.
   const fitDir = (s, d) => {
-    const rtl = (String(s || "").match(/[֐-ࣿיִ-﷿ﹰ-ﻼ]+/g) || []).length;
+    const rtl = (String(s || "").match(/[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFC]+/g) || []).length;
     const ltr = (String(s || "").match(/[A-Za-zÀ-ɏͰ-ӿ]+/g) || []).length;
     if (!rtl) return ltr && d === "rtl" ? "ltr" : d || "auto";
     return d === "rtl" || rtl >= ltr ? "rtl" : "ltr";
@@ -1695,7 +1695,10 @@
     // world first, exactly like the player did. The worker stays the path for
     // cross-origin files (ZDF's utstreaming subdomain), where it's CORS-exempt.
     let resp = null;
-    if (/\/api\/timedtext/.test(url) && location.hostname.endsWith("youtube.com")) {
+    // Only a file on this very page's origin is fetched with the page's cookies (the URL comes in a page message).
+    let sameOrigin = false;
+    try { sameOrigin = new URL(url, location.href).origin === location.origin; } catch {}
+    if (sameOrigin && /\/api\/timedtext/.test(url) && /(^|\.)youtube\.com$/.test(location.hostname)) {
       try { const r = await fetch(url, { credentials: "include" }); resp = { ok: r.ok, status: r.status, text: await r.text() }; } catch {}
     }
     if (!resp || !resp.text) resp = await send({ type: "FETCH_SUBS", url });
