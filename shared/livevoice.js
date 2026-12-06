@@ -159,9 +159,9 @@
 
   // ── the voice's words on replay ──────────────────────────────────────────────────────────
   // A line is one finished turn of the voice's transcript, kept with the span of video its sentences cover:
-  // {v, end, text}. On replay the whole line is known, so it is shown page by page at the pace it is spoken
-  // instead of growing word by word (the first viewing's only option).
-  // Pages are cut from the START at word ends, like offscreen-live.js displayPage, so a page never re-wraps.
+  // {v, end, text, orig}. On replay the whole line is known, so it becomes timed cues (cuesOf, below).
+  // Pages are cut from the START at word ends, like offscreen-live.js displayPage, at a sentence end once the
+  // page is past half full.
   function pages(text, cap) {
     const out = [];
     let page = "", at = 0, pos = 0;
@@ -175,21 +175,83 @@
     if (page) out.push({ text: page, at });
     return out.map((p) => ({ ...p, frac: pos ? p.at / pos : 0 }));
   }
-  // The page to show at video time t: the line covering t (held 1.5 s after its last sentence), and the page
-  // whose share of the words matches the share of the line's time gone by. null = nothing to show.
-  function lineAt(lines, t, shiftS, cap, field) {
-    const sh = clampShift(shiftS) * 1000;
-    for (const l of lines) {
-      const a = l.v + sh, b = Math.max(l.end, l.v + 1000) + sh;
-      if (t < a || t >= b + 1500) continue;
-      const ps = pages(l[field || "text"], cap || 90);
-      if (!ps.length) return null;
-      const f = Math.min(1, (t - a) / (b - a));
-      let pick = ps[0];
-      for (const p of ps) if (p.frac <= f) pick = p;
-      return pick.text;
+  // ── kept lines as timed cues (the subtitle engine shows them, content/common.js runCueListMode) ──
+  // A kept line is one whole turn; on the video's timeline it becomes cues the engine can show like any
+  // subtitle file: the translated words cut into pages (above), the spoken words cut at the same share of
+  // the line (snapped to a sentence or clause end near it), and each page timed by where that share of
+  // the kept voice falls: the voice's own sentences (items {v, ms}) give the speaking time, so a page never
+  // lands in a silence between two of them. Without kept voice, the line's span is shared by length.
+  const SENT_END = /[.!?\u061f\u3002\u2026]["'\u201d\u00bb)\]]*$/;
+  const CLAUSE_END = /[,;:\u060c\u061b\u3001]["'\u201d\u00bb)\]]*$/;
+  // Cuts `text` into fracs.length + 1 pieces near the given shares (0..1, rising) of its characters.
+  function cutAt(text, fracs) {
+    const words = String(text || "").trim().split(/\s+/).filter(Boolean);
+    const ends = []; // character count up to the end of word j
+    let n = 0;
+    for (const w of words) { n += (n ? 1 : 0) + w.length; ends.push(n); }
+    const total = n || 1, tol = 0.12 * total, cuts = [];
+    let last = -1; // cut after word index `last`
+    for (const f of fracs) {
+      const want = f * total;
+      let best = -1, bestScore = Infinity;
+      for (let j = last + 1; j < words.length - 1; j++) {
+        const d = Math.abs(ends[j] - want);
+        if (d > tol) { if (ends[j] > want + tol) break; continue; }
+        const score = d - (SENT_END.test(words[j]) ? 0.6 * tol : CLAUSE_END.test(words[j]) ? 0.3 * tol : 0);
+        if (score < bestScore) { bestScore = score; best = j; }
+      }
+      if (best < 0) { // nothing near: the nearest word end after the last cut
+        for (let j = last + 1; j < words.length - 1; j++) if (best < 0 || Math.abs(ends[j] - want) < Math.abs(ends[best] - want)) best = j;
+      }
+      if (best < 0) { cuts.push(last); continue; } // no words left: an empty piece
+      cuts.push(best); last = best;
     }
-    return null;
+    const out = [];
+    let from = 0;
+    for (const c of cuts) { out.push(words.slice(from, c + 1).join(" ")); from = Math.max(from, c + 1); }
+    out.push(words.slice(from).join(" "));
+    return out;
+  }
+  // Share of the line (0..1) → video ms, through the kept voice's speaking time inside [l.v, l.end].
+  function timeMap(l, items) {
+    const segs = [];
+    for (const it of items || []) {
+      const a = Math.max(it.v, l.v), b = Math.min(it.v + (it.ms || 0), l.end);
+      if (b > a) segs.push({ a, b });
+    }
+    segs.sort((x, y) => x.a - y.a);
+    const merged = [];
+    for (const s of segs) { const m = merged[merged.length - 1]; if (m && s.a <= m.b) m.b = Math.max(m.b, s.b); else merged.push({ ...s }); }
+    const total = merged.reduce((a, s) => a + s.b - s.a, 0);
+    if (total < 300) return (f) => l.v + f * (l.end - l.v);
+    // A page that starts right at a sentence's end starts with the next sentence, not in the silence before it.
+    return (f) => {
+      let need = f * total;
+      for (const s of merged) { const d = s.b - s.a; if (need < d) return s.a + need; need -= d; }
+      return merged[merged.length - 1].b;
+    };
+  }
+  // lines [{v, end, text, orig}] (the heard ones), items [{v, ms}] → cues [{startMs, endMs, text (spoken), tr}],
+  // sorted, no two at the same start, none running into the next. The last page of a line stays HOLD_MS after
+  // the voice ends, as a subtitle stays a moment to be read.
+  const HOLD_MS = 1500;
+  function cuesOf(lines, items, ranges, cap) {
+    const out = [];
+    const ls = (lines || []).filter((l) => l && l.text && l.end > l.v && (!ranges || inRanges(ranges, l.v))).sort((a, b) => a.v - b.v);
+    for (const l of ls) {
+      const ps = pages(l.text, cap || 90);
+      if (!ps.length) continue;
+      const origs = cutAt(l.orig || "", ps.slice(1).map((p) => p.frac));
+      const tm = timeMap(l, items);
+      ps.forEach((p, j) => {
+        const s = tm(p.frac), e = j + 1 < ps.length ? tm(ps[j + 1].frac) : Math.max(l.end, l.v + 1000) + HOLD_MS;
+        out.push({ startMs: Math.round(s), endMs: Math.round(e), text: origs[j] || "", tr: p.text });
+      });
+    }
+    out.sort((a, b) => a.startMs - b.startMs);
+    for (let i = 1; i < out.length; i++) if (out[i].startMs <= out[i - 1].startMs) out[i].startMs = out[i - 1].startMs + 1;
+    for (let i = 0; i < out.length - 1; i++) out[i].endMs = Math.min(out[i].endMs, out[i + 1].startMs);
+    return out.filter((c) => c.endMs > c.startMs);
   }
   // Which kept sentences a finished line spans: those whose voice began between the line's first words
   // (with 2.5 s of slack: the words can trail the voice) and its end.
@@ -201,5 +263,5 @@
   // A new line replaces kept lines it overlaps (the same speech heard again).
   const mergeLines = (lines, l) => lines.filter((x) => x.end <= l.v || x.v >= l.end).concat(l).sort((a, b) => a.v - b.v);
 
-  g.SV_LIVEVOICE = { pages, lineAt, spanOf, mergeLines, SEEK_JUMP_MS, GAP_MS, COVER_EDGE_MS, SHIFT_MAX_S, predict, ingest, sampleAt, videoAt, cutter, pair, place, mergeRanges, growRange, allRanges, covered, inRanges, due, clampShift, prefix, keyOf, vOfKey, replaced };
+  g.SV_LIVEVOICE = { pages, cutAt, cuesOf, spanOf, mergeLines, SEEK_JUMP_MS, GAP_MS, COVER_EDGE_MS, SHIFT_MAX_S, predict, ingest, sampleAt, videoAt, cutter, pair, place, mergeRanges, growRange, allRanges, covered, inRanges, due, clampShift, prefix, keyOf, vOfKey, replaced };
 })(globalThis);

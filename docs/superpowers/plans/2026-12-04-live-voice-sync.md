@@ -185,3 +185,30 @@ Proposed, not built:
    growing line, but drawn by the engine's line renderer, keeping only the feed (growing text) Live-specific.
 4. Later: a video opened again without pressing Live could show its Live track as ordinary subtitles.
 Risks: turn-to-sentence timing is estimated; switching between kept cues and the growing line at a range's edge.
+
+### Built 2026-12-06 (steps 1 and 2)
+
+- Step 1: the kept `:lines` stay the stored form (no second copy). `shared/livevoice.js cuesOf(lines, items, ranges)`
+  turns the heard ones into cues `{startMs, endMs, text (spoken), tr}`: the translated words cut into pages of about
+  90 characters (`pages`), the spoken words cut at the same share of the line, snapped to a sentence or clause end
+  nearby (`cutAt`), and each page timed through the kept voice's own sentences (items `{v, ms}`), so a page never
+  starts in a silence between two of them; with no kept voice, by length over the line's span. The last page of a
+  line is held 1.5 s, cut short by the next line.
+- Step 2: `offscreen-live.js kvSendKept` sends `LIVE_KEPT {covered, target, cues}` to the tab (background relays it)
+  when the playhead enters a kept part, when a line is added, every 10 s while there (a reloaded tab), and
+  `{covered: false}` on leaving. The tab (`content/common.js liveKeptStart`) runs the subtitle engine
+  (`runCueListMode` with `opts.kept`) on those cues: Live's language as the one translated row, the person's
+  "show original" choice, each cue its own group (they carry their own translation), no cache read or write, no
+  Dub, no story board (it would open and close at every edge of a kept part and resize the player; with it off no
+  tips or recap call starts by itself), time = the video's + `-liveVoiceShift`, so Earlier / Later moves the line
+  with the voice. Leaving the kept part tears it down and the first viewing's growing line comes back.
+  Gone: `kvShowLine`, `lineAt`, the replay paging.
+- Checked: node tests (431), `tools/tests/live-kept-harness` (new, 12 checks on the real content script: the kept cue
+  at the video's time, karaoke, pause, seek while paused, the nudge, a line added while there, the growing line back
+  after, no TRANSLATE and no CACHE_PUT), `tools/live-voice/lab-check.mjs` (18), `tools/tests/live-harness` (20; it
+  had not loaded `shared/livevoice.js` since task 1, so 3 of its checks failed before this change).
+- Not checked: a real site, his ear and eye. Known: settings changed per clip (clipOverrides targets / show original)
+  apply to the kept lines only the next time the playhead enters a kept part; a word arriving in the 1 s while the
+  growing line's rows are rebuilt at a kept part's end is dropped.
+- Steps 3 and 4 not built.
+

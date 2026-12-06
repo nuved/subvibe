@@ -158,18 +158,41 @@ test("keys carry the video ms; a sentence heard again replaces the old copy", ()
   assert.deepEqual(L.replaced(items, 10800, 3000).map((i) => i.v), [10000, 13000]);
 });
 
-test("replay lines are paged from the start and shown at speaking pace", () => {
+test("a kept line becomes timed cues: pages of the voice's words, spread over the line by length", () => {
   const text = "one two three four five six seven eight nine ten";
   const ps = L.pages(text, 20);
   assert.deepEqual(ps.map((p) => p.text), ["one two three four", "five six seven eight", "nine ten"]);
-  const lines = [{ v: 10000, end: 16000, text }];
-  assert.equal(L.lineAt(lines, 9000, 0, 20), null, "before the line");
-  assert.equal(L.lineAt(lines, 10100, 0, 20), "one two three four");
-  assert.equal(L.lineAt(lines, 13500, 0, 20), "five six seven eight");
-  assert.equal(L.lineAt(lines, 15900, 0, 20), "nine ten");
-  assert.equal(L.lineAt(lines, 17000, 0, 20), "nine ten", "held 1.5 s after");
-  assert.equal(L.lineAt(lines, 17600, 0, 20), null);
-  assert.equal(L.lineAt(lines, 10100, 0.5, 20), null, "the nudge moves the words with the voice");
+  const cues = L.cuesOf([{ v: 10000, end: 16000, text }], [], null, 20);
+  assert.deepEqual(cues.map((c) => c.tr), ["one two three four", "five six seven eight", "nine ten"]);
+  assert.equal(cues[0].startMs, 10000);
+  assert.ok(cues[1].startMs > 12000 && cues[1].startMs < 13000, "the second page starts at its share of the words");
+  assert.equal(cues[0].endMs, cues[1].startMs, "no gap, no overlap inside a line");
+  assert.equal(cues[2].endMs, 17500, "the last page is held 1.5 s after the voice");
+});
+
+test("cue times follow the kept voice: a page never starts in the silence between two sentences", () => {
+  const l = { v: 0, end: 10000, text: "aaaa bbbb cccc dddd" };
+  // voice 0–2 s and 8–10 s, silence between: half the words are in the second sentence
+  const cues = L.cuesOf([l], [{ v: 0, ms: 2000 }, { v: 8000, ms: 2000 }], null, 10);
+  assert.deepEqual(cues.map((c) => c.tr), ["aaaa bbbb", "cccc dddd"]);
+  assert.equal(cues[1].startMs, 8000);
+});
+
+test("the spoken words are cut at the same share, at a sentence end when one is near", () => {
+  const cues = L.cuesOf([{ v: 0, end: 6000, text: "Das ist gut. Wir gehen jetzt nach Hause und essen etwas.", orig: "This is good. We go home now and eat something." }], [], null, 14);
+  assert.equal(cues[0].text, "This is good.");
+  assert.equal(cues.map((c) => c.text).join(" "), "This is good. We go home now and eat something.", "no spoken word lost or doubled");
+  const old = L.cuesOf([{ v: 0, end: 4000, text: "a b" }], [], null, 90);
+  assert.equal(old[0].text, "", "older lines have no spoken words");
+});
+
+test("cues: only heard lines, sorted, the next line cuts the hold short", () => {
+  const lines = [{ v: 20000, end: 22000, text: "late" }, { v: 10000, end: 19500, text: "early" }, { v: 40000, end: 41000, text: "unheard" }];
+  const cues = L.cuesOf(lines, [], [{ from: 9000, to: 30000 }], 90);
+  assert.deepEqual(cues.map((c) => c.tr), ["early", "late"]);
+  assert.equal(cues[0].endMs, 20000, "held until the next line, not over it");
+  assert.deepEqual(L.cutAt("eins zwei", [0.3, 0.6, 0.9]).length, 4, "more cuts than words: empty pieces, nothing lost");
+  assert.equal(L.cutAt("eins zwei", [0.3, 0.6, 0.9]).join(" ").trim().replace(/\s+/g, " "), "eins zwei");
 });
 
 test("a finished line spans the kept sentences spoken with it; a new copy replaces the old", () => {
@@ -178,10 +201,4 @@ test("a finished line spans the kept sentences spoken with it; a new copy replac
   assert.equal(L.spanOf(placed, { firstWall: 20000, lastWall: 21000 }), null);
   const lines = [{ v: 40000, end: 45000, text: "a" }, { v: 50500, end: 53000, text: "old" }];
   assert.deepEqual(L.mergeLines(lines, { v: 50000, end: 54000, text: "new" }).map((l) => l.text), ["a", "new"]);
-});
-
-test("a kept line pages its spoken words too", () => {
-  const lines = [{ v: 0, end: 4000, text: "a b", orig: "eins zwei drei vier" }];
-  assert.equal(L.lineAt(lines, 100, 0, 90, "orig"), "eins zwei drei vier");
-  assert.equal(L.lineAt([{ v: 0, end: 4000, text: "a b" }], 100, 0, 90, "orig"), null, "older lines have no spoken words");
 });
