@@ -165,3 +165,23 @@ blind viewer of a foreign film needs both.
 - From the notes of 2026-12-03, not rechecked today: OpenAI's voice model for Film
   mode goes off on 2027-01-06, and the listening captions use a beta Realtime
   interface that may already be gone.
+
+## Next: Live's words through the subtitle engine (operator's question, 2026-12-06)
+
+He asked whether Live's subtitles could be shown by our own subtitle engine instead of a second display path,
+"because we are repeating everything". Today Live has its own: row fitting and clause turns (liveFitStep),
+word highlight (liveSung*), idle hide, pause and seek handling, and on replay its own paging by time
+(offscreen-live.js kvShowLine, shared/livevoice.js lineAt). The engine (content/common.js runCueListMode)
+already does all of that for timed cues, plus style, Learn, word tips, the board and SRT export.
+
+Proposed, not built:
+1. Kept lines become cues on the video's timeline: each finished turn {v, end, orig, text} split into sentences,
+   times spread by length (as estimateUnits does), saved per video like a translated track ("Live" source).
+2. Where the playhead is in a kept part (kv.covered), the engine shows those cues at video time; the kept voice
+   is placed at the same times, so text and voice match. kvShowLine, lineAt paging and the paused/seek special
+   cases for replay go away; style, karaoke, pause, seek, nudge and Learn come from the engine.
+   The nudge must move both: the engine's syncOffset for the text, liveVoiceShift for the voice (one control).
+3. The first viewing cannot be on the video's timeline (the words arrive one lag after the speech), so it stays a
+   growing line, but drawn by the engine's line renderer, keeping only the feed (growing text) Live-specific.
+4. Later: a video opened again without pressing Live could show its Live track as ordinary subtitles.
+Risks: turn-to-sentence timing is estimated; switching between kept cues and the growing line at a range's edge.
