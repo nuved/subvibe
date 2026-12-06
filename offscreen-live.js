@@ -506,7 +506,11 @@ function displayPage(s, cap) {
 }
 
 function sendLiveText(final) {
+  if (final) kvLineDone();
   const orig = displayPage(lvTurn.orig, 90), out = displayPage(lvTurn.out, 90);
+  // While the kept voice plays, its own line is on screen (kvShowLine). The live session's last words from before
+  // the rewind would alternate with it, a line flashing between two texts.
+  if (kv && kv.covered) { if (final) lvTurn = { orig: "", out: "" }; return; }
   if (orig || out) chrome.runtime.sendMessage({ type: "LIVE_TEXT", original: orig, translated: out, partial: !final });
   if (final) lvTurn = { orig: "", out: "" };
 }
@@ -565,6 +569,7 @@ function kvBegin() {
     hist: [], onsets: [], cut: LV.cutter(), prev: null, textFrom: 0,
     ranges: { open: null, done: [] }, rangesDirty: false, rangesSavedAt: 0,
     items: [], decoded: new Map(), loading: new Set(), playing: new Map(), started: new Set(), round: 0,
+    placed: [], line: null, pendLines: [], lines: [], linesDirty: false, shownText: null,
     shift: 0, covered: false, coveredSince: 0, rec: false, epoch: -1, paused: true, tick: 0, putQ: Promise.resolve(),
   };
   kv.tick = setInterval(kvDecide, 100);
@@ -613,12 +618,14 @@ async function kvLoad(base) {
   const k = kv;
   if (k.base) { kvSaveRanges(k, true); const u = k.cut.flush(); if (u) kvStore(u, k); }
   k.base = base; k.loaded = false; k.items = []; k.ranges = { open: null, done: [] }; k.onsets = []; k.prev = null;
+  k.lines = []; k.pendLines = []; k.line = null; k.shownText = null;
   k.decoded.clear(); k.started.clear(); kvStopAll();
   if (!base) return;
   const r = await chrome.runtime.sendMessage({ type: "LIVE_VOICE_INDEX", prefix: LV.prefix(base, k.target) }).catch(() => null);
   if (kv !== k || k.base !== base) return;
   k.items = ((r && r.items) || []).map((x) => ({ key: x.key, v: LV.vOfKey(x.key), ms: x.ms || 0 })).filter((x) => x.v != null).sort((a, b) => a.v - b.v);
   k.ranges.done = LV.mergeRanges(k.ranges.done.concat((r && r.ranges) || []));
+  k.lines = ((r && r.lines) || []).filter((l) => l && l.text && l.end > l.v);
   k.loaded = true;
   kvDecide();
 }
@@ -641,13 +648,15 @@ function kvDecide() {
   if (!cov && !lvWs) connectLive(); // a part never heard: Google again (one handshake, about a second)
   // Covered for a while with a session open: close it, so a second viewing really talks to nobody.
   if (cov && lvWs && lvOpened && Date.now() - k.coveredSince > 20000 && lvWs.readyState === WebSocket.OPEN) { try { lvWs.close(1000, "kept voice"); } catch {} }
+  kvResolveLines(k);
   if (LV.growRange(k.ranges, k.hist, now, lvLagMs)) {
     if (k.ranges.open && k.ranges.open.base !== k.base) k.ranges.open = null;
     k.rangesDirty = true;
   }
-  if (k.rangesDirty && Date.now() - k.rangesSavedAt > 5000) kvSaveRanges(k);
+  if ((k.rangesDirty || k.linesDirty) && Date.now() - k.rangesSavedAt > 5000) kvSaveRanges(k);
   if (s.paused) return;
   kvReplay(t, s.rate || 1, ranges);
+  kvShowLine(k, t, ranges);
 }
 
 function kvReplay(t, rate, ranges) {
@@ -674,13 +683,22 @@ function kvReplay(t, rate, ranges) {
     k.playing.set(key, { src });
     lvLastActivityAt = Date.now(); // a replay is not idle
     if (lvLiveGain) lvLiveGain.gain.setTargetAtTime(0, ctx.currentTime + inS, 0.05); // Live's own voice steps aside
-    if (rec.text) setTimeout(() => { if (kv === k && k.playing.has(key)) chrome.runtime.sendMessage({ type: "LIVE_TEXT", original: "", translated: displayPage(rec.text, 90), partial: false }).catch(() => {}); }, inS * 1000);
     src.onended = () => {
       if (kv !== k) return;
       k.playing.delete(key);
       if (!k.playing.size && lvLiveGain && lvCtxOut) lvLiveGain.gain.setTargetAtTime(1, lvCtxOut.currentTime, 0.1);
     };
   }
+}
+
+// The voice's words on replay: the whole kept line, page by page at the pace it is spoken (shared/livevoice.js
+// lineAt), sent like Live's own lines. The first viewing can only grow a line word by word as it arrives.
+function kvShowLine(k, t, ranges) {
+  if (!k.covered) { k.shownText = null; return; }
+  const txt = LV.lineAt(k.lines.filter((l) => LV.inRanges(ranges, l.v)), t, k.shift, 90);
+  if (!txt || txt === k.shownText) { if (!txt) k.shownText = null; return; }
+  k.shownText = txt;
+  chrome.runtime.sendMessage({ type: "LIVE_TEXT", original: "", translated: txt, partial: false }).catch(() => {});
 }
 
 function kvStopAll() {
@@ -713,6 +731,7 @@ function kvForget(prefix) {
   if (k.base && (k.base + ":live:").startsWith(prefix)) {
     kvStopAll();
     k.items = []; k.decoded.clear(); k.ranges = { open: null, done: [] }; k.rangesDirty = false;
+    k.lines = []; k.pendLines = []; k.linesDirty = false; k.shownText = null;
     k.covered = false; applyLiveSync();
   }
   k.putQ = k.putQ.then(() => chrome.runtime.sendMessage({ type: "AUDIO_DELETE", prefix }).catch(() => {}));
@@ -739,9 +758,31 @@ function kvPiece(f, ms, voiced) {
 }
 function kvText() {
   const k = kv;
-  if (!k || k.off || !k.cut.open()) return;
+  if (!k || k.off) return;
+  if (!k.line) k.line = { firstWall: wallNow(), lastWall: 0, text: "" };
+  k.line.text = lvTurn.out;
+  if (!k.cut.open()) return;
   if (lvTurn.out.length < k.textFrom) k.textFrom = 0; // a new turn began
   k.cut.text(lvTurn.out.slice(k.textFrom).trim());
+}
+
+// A turn of the transcript finished (sendLiveText final): it waits until its sentences are placed.
+function kvLineDone() {
+  const k = kv;
+  if (!k || k.off || !k.line) return;
+  k.line.lastWall = wallNow(); k.line.text = String(lvTurn.out || "").trim();
+  if (k.line.text) k.pendLines.push(k.line);
+  k.line = null;
+}
+function kvResolveLines(k) {
+  if (!k.pendLines.length) return;
+  const now = wallNow();
+  k.pendLines = k.pendLines.filter((l) => {
+    if (now - l.lastWall < 3000) return true; // its last sentence may still be closing
+    const span = LV.spanOf(k.placed, l);
+    if (span && span.base === k.base) { k.lines = LV.mergeLines(k.lines, { v: span.v, end: span.end, text: l.text.slice(0, 1000) }); k.linesDirty = true; }
+    return false;
+  });
 }
 
 async function kvStore(u, k) {
@@ -749,6 +790,8 @@ async function kvStore(u, k) {
   const last = u.pieces[u.pieces.length - 1];
   k.prev = p ? { cut: u.cut, endWall: last.wall, v: p.v, ms: u.ms, base: p.base } : null;
   if (!p || !p.base || u.ms < 250) return; // a sentence we can't place is played, not kept
+  k.placed.push({ firstWall: u.firstWall, v: p.v, ms: u.ms, base: p.base });
+  while (k.placed.length && k.placed[0].firstWall < wallNow() - 60000) k.placed.shift();
   const n = u.pieces.reduce((a, x) => a + x.f.length, 0), f32 = new Float32Array(n);
   let o = 0; for (const x of u.pieces) { f32.set(x.f, o); o += x.f.length; }
   const target = k.target;
@@ -766,12 +809,16 @@ async function kvStore(u, k) {
 }
 
 function kvSaveRanges(k, force) {
-  if (!k || !k.base || (!k.rangesDirty && !force)) return;
+  if (!k || !k.base) return;
+  if (force) kvResolveLines(k);
+  if (!k.rangesDirty && !k.linesDirty && !force) return;
   const ranges = LV.allRanges(k.ranges).map((r) => ({ from: Math.round(r.from), to: Math.round(r.to) }));
-  k.rangesDirty = false; k.rangesSavedAt = Date.now();
-  if (!ranges.length) return;
-  const key = LV.prefix(k.base, k.target) + ":ranges";
-  k.putQ = k.putQ.then(() => chrome.runtime.sendMessage({ type: "LIVE_VOICE_PUT", puts: [[key, { ranges, ms: 0, updatedAt: new Date().toISOString() }]] }).catch(() => {}));
+  const puts = [], pre = LV.prefix(k.base, k.target), at = new Date().toISOString();
+  if (ranges.length && (k.rangesDirty || force)) puts.push([pre + ":ranges", { ranges, ms: 0, updatedAt: at }]);
+  if (k.lines.length && (k.linesDirty || force)) puts.push([pre + ":lines", { lines: k.lines, ms: 0, updatedAt: at }]);
+  k.rangesDirty = false; k.linesDirty = false; k.rangesSavedAt = Date.now();
+  if (!puts.length) return;
+  k.putQ = k.putQ.then(() => chrome.runtime.sendMessage({ type: "LIVE_VOICE_PUT", puts }).catch(() => {}));
 }
 
 // Opus at 24 kbit/s (about 11 MB an hour) through WebCodecs; raw PCM16 where the browser has no encoder.
@@ -843,6 +890,9 @@ globalThis.__svLiveVoice = {
     const enc = await kvEncode(f);
     await chrome.runtime.sendMessage({ type: "LIVE_VOICE_PUT", puts: [[LV.keyOf(base, target, v), { ...enc, ms: Math.round(n / 24), v, how: "seed", text: "seed " + v, createdAt: new Date().toISOString() }]] });
     return enc.codec;
+  },
+  async seedLine(base, target, v, end, text) {
+    await chrome.runtime.sendMessage({ type: "LIVE_VOICE_PUT", puts: [[LV.prefix(base, target) + ":lines", { lines: [{ v, end, text }], ms: 0 }]] });
   },
   async seedRange(base, target, from, to) {
     await chrome.runtime.sendMessage({ type: "LIVE_VOICE_PUT", puts: [[LV.prefix(base, target) + ":ranges", { ranges: [{ from, to }], ms: 0 }]] });

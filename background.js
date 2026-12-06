@@ -3115,12 +3115,12 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           sendResponse({ items });
           break;
         }
-        case "LIVE_VOICE_INDEX": { // {prefix} → {items: [{key, ms}], ranges}
+        case "LIVE_VOICE_INDEX": { // {prefix} → {items: [{key, ms}], ranges, lines}
           const p = String(msg.prefix || "");
           if (!/:live:/.test(p)) { sendResponse({ items: [], ranges: [] }); break; }
           const rows = await idbAudioKeys(p + "#");
-          const r = await idbAudioGet(p + ":ranges");
-          sendResponse({ items: rows, ranges: (r && r.ranges) || [] });
+          const r = await idbAudioGet(p + ":ranges"), l = await idbAudioGet(p + ":lines");
+          sendResponse({ items: rows, ranges: (r && r.ranges) || [], lines: (l && l.lines) || [] });
           break;
         }
         case "LIVE_VOICE_FORGET": // popup → here and the capture page; while Live runs the capture page deletes (kvForget)

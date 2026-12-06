@@ -157,5 +157,49 @@
   // Kept utterances a new one replaces: the same speech heard again lands within 1.5 s of the old start.
   const replaced = (items, v, ms) => items.filter((it) => Math.abs(it.v - v) < 1500 || (it.v > v && it.v < v + ms - 300));
 
-  g.SV_LIVEVOICE = { SEEK_JUMP_MS, GAP_MS, COVER_EDGE_MS, SHIFT_MAX_S, predict, ingest, sampleAt, videoAt, cutter, pair, place, mergeRanges, growRange, allRanges, covered, inRanges, due, clampShift, prefix, keyOf, vOfKey, replaced };
+  // ── the voice's words on replay ──────────────────────────────────────────────────────────
+  // A line is one finished turn of the voice's transcript, kept with the span of video its sentences cover:
+  // {v, end, text}. On replay the whole line is known, so it is shown page by page at the pace it is spoken
+  // instead of growing word by word (the first viewing's only option).
+  // Pages are cut from the START at word ends, like offscreen-live.js displayPage, so a page never re-wraps.
+  function pages(text, cap) {
+    const out = [];
+    let page = "", at = 0, pos = 0;
+    for (const w of String(text || "").trim().split(/\s+/).filter(Boolean)) {
+      const full = page.length + 1 + w.length > cap;
+      const sentenceDone = page.length >= cap * 0.55 && /[.!?\u061f\u3002\u2026]["')\]]?$/.test(page);
+      if (page && (full || sentenceDone)) { out.push({ text: page, at }); page = w; at = pos; }
+      else page = page ? page + " " + w : w;
+      pos += w.length + 1;
+    }
+    if (page) out.push({ text: page, at });
+    return out.map((p) => ({ ...p, frac: pos ? p.at / pos : 0 }));
+  }
+  // The page to show at video time t: the line covering t (held 1.5 s after its last sentence), and the page
+  // whose share of the words matches the share of the line's time gone by. null = nothing to show.
+  function lineAt(lines, t, shiftS, cap) {
+    const sh = clampShift(shiftS) * 1000;
+    for (const l of lines) {
+      const a = l.v + sh, b = Math.max(l.end, l.v + 1000) + sh;
+      if (t < a || t >= b + 1500) continue;
+      const ps = pages(l.text, cap || 90);
+      if (!ps.length) return null;
+      const f = Math.min(1, (t - a) / (b - a));
+      let pick = ps[0];
+      for (const p of ps) if (p.frac <= f) pick = p;
+      return pick.text;
+    }
+    return null;
+  }
+  // Which kept sentences a finished line spans: those whose voice began between the line's first words
+  // (with 2.5 s of slack: the words can trail the voice) and its end.
+  function spanOf(placed, line) {
+    const hit = placed.filter((u) => u.firstWall >= line.firstWall - 2500 && u.firstWall <= line.lastWall + 500);
+    if (!hit.length) return null;
+    return { v: Math.min(...hit.map((u) => u.v)), end: Math.max(...hit.map((u) => u.v + u.ms)), base: hit[0].base };
+  }
+  // A new line replaces kept lines it overlaps (the same speech heard again).
+  const mergeLines = (lines, l) => lines.filter((x) => x.end <= l.v || x.v >= l.end).concat(l).sort((a, b) => a.v - b.v);
+
+  g.SV_LIVEVOICE = { pages, lineAt, spanOf, mergeLines, SEEK_JUMP_MS, GAP_MS, COVER_EDGE_MS, SHIFT_MAX_S, predict, ingest, sampleAt, videoAt, cutter, pair, place, mergeRanges, growRange, allRanges, covered, inRanges, due, clampShift, prefix, keyOf, vOfKey, replaced };
 })(globalThis);

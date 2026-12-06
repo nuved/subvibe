@@ -35,6 +35,11 @@ try {
     out.codec = await __svLiveVoice.seed(base, "fa", 10000, 1.0, 440);
     await __svLiveVoice.seed(base, "fa", 12000, 0.8, 660);
     await __svLiveVoice.seedRange(base, "fa", 0, 20000);
+    const words = Array.from({ length: 30 }, (_, i) => "word" + i).join(" "); // three pages of about 90 characters
+    await __svLiveVoice.seedLine(base, "fa", 10000, 12800, words);
+    out.texts = [];
+    const send = chrome.runtime.sendMessage.bind(chrome.runtime);
+    chrome.runtime.sendMessage = (m, ...rest) => { if (m && m.type === "LIVE_TEXT") out.texts.push({ v: Math.round(clock.v0 + (wallNow() - clock.w0)), text: m.translated }); return send(m, ...rest); };
     const orig = AudioBufferSourceNode.prototype.start;
     let clock = null;
     AudioBufferSourceNode.prototype.start = function (when, off) {
@@ -51,7 +56,7 @@ try {
       }
     }
     await play(8000, 5500);              // through both sentences
-    out.a = { starts: out.starts.splice(0), connects: out.connects, covered: kv.covered };
+    out.a = { starts: out.starts.splice(0), connects: out.connects, covered: kv.covered, texts: out.texts.splice(0) };
     await play(10600, 900);              // seek into the first sentence: it starts 600 ms in
     out.b = { starts: out.starts.splice(0) };
     await play(9000, 2200, 0.5);         // the nudge: half a second later
@@ -71,6 +76,8 @@ try {
   check("after a seek into it, sentence 1 resumes 600 ms in", r.b.starts[0] && near(r.b.starts[0].off, 600, 60), JSON.stringify(r.b.starts[0]));
   check("nudge +0.5 s starts sentence 1 at 10.5 s", r.c.starts[0] && near(r.c.starts[0].v, 10500, 60), JSON.stringify(r.c.starts[0]));
   check("leaving the kept part opens the connection again", r.d.connects >= 1 && r.d.covered === false, "connects " + r.d.connects);
+  const t = r.a.texts;
+  check("replay shows the kept line whole, page by page from 10.0 s", t.length >= 3 && t[0].text.startsWith("word0 ") && near(t[0].v, 10000, 150) && t[t.length - 1].text.endsWith("word29"), JSON.stringify(t.map((x) => x.v + ":" + x.text.split(" ")[0] + "…" + x.text.split(" ").pop())));
   check("no page errors", !errs.length, errs.join(" | "));
 } finally {
   await ctx.close();

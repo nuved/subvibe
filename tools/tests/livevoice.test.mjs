@@ -157,3 +157,25 @@ test("keys carry the video ms; a sentence heard again replaces the old copy", ()
   const items = [{ v: 10000, ms: 2000 }, { v: 13000, ms: 1000 }, { v: 20000, ms: 1000 }];
   assert.deepEqual(L.replaced(items, 10800, 3000).map((i) => i.v), [10000, 13000]);
 });
+
+test("replay lines are paged from the start and shown at speaking pace", () => {
+  const text = "one two three four five six seven eight nine ten";
+  const ps = L.pages(text, 20);
+  assert.deepEqual(ps.map((p) => p.text), ["one two three four", "five six seven eight", "nine ten"]);
+  const lines = [{ v: 10000, end: 16000, text }];
+  assert.equal(L.lineAt(lines, 9000, 0, 20), null, "before the line");
+  assert.equal(L.lineAt(lines, 10100, 0, 20), "one two three four");
+  assert.equal(L.lineAt(lines, 13500, 0, 20), "five six seven eight");
+  assert.equal(L.lineAt(lines, 15900, 0, 20), "nine ten");
+  assert.equal(L.lineAt(lines, 17000, 0, 20), "nine ten", "held 1.5 s after");
+  assert.equal(L.lineAt(lines, 17600, 0, 20), null);
+  assert.equal(L.lineAt(lines, 10100, 0.5, 20), null, "the nudge moves the words with the voice");
+});
+
+test("a finished line spans the kept sentences spoken with it; a new copy replaces the old", () => {
+  const placed = [{ firstWall: 1000, v: 50000, ms: 2000, base: "b" }, { firstWall: 3500, v: 52500, ms: 1500, base: "b" }, { firstWall: 9000, v: 58000, ms: 1000, base: "b" }];
+  assert.deepEqual(L.spanOf(placed, { firstWall: 1800, lastWall: 4200 }), { v: 50000, end: 54000, base: "b" });
+  assert.equal(L.spanOf(placed, { firstWall: 20000, lastWall: 21000 }), null);
+  const lines = [{ v: 40000, end: 45000, text: "a" }, { v: 50500, end: 53000, text: "old" }];
+  assert.deepEqual(L.mergeLines(lines, { v: 50000, end: 54000, text: "new" }).map((l) => l.text), ["a", "new"]);
+});

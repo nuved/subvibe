@@ -563,7 +563,10 @@ function renderMode() {
   const mode = currentMode();
   renderStylePreview(); // the mode and the language decide which lines the preview shows
   [...el("subMode").children].forEach((b) => b.classList.toggle("on", b.dataset.mode === mode));
-  el("translateOnly").hidden = mode === "off"; // Original still translates for the board, so its language stays pickable
+  // The engine, the model and the translation options only matter when something is translated: in Translate, or in
+  // Original with the story board on (it translates for the board). Original with the board off translates nothing,
+  // so a model picker there asked for a choice that did nothing (operator, 2026-12-06).
+  el("translateOnly").hidden = mode === "off" || (mode === "original" && state.storyBoard === false);
   // Name the language and who pays, so "Original" can't be mistaken for "translated" (operator 2026-11-13).
   const lang = (langMeta((state.targets && state.targets[0]) || "en") || [])[1] || "your language";
   const prov = el("translationProvider").value;
