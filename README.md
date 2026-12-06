@@ -107,16 +107,17 @@ sync nudge are remembered per video.
 - A sync dock for time-shifted live streams. Recorded videos stay in sync by themselves.
 - A light and a dark theme.
 
-## New in 1330.5
+## New in 1330.6
 
-- The live voice runs on Google's newest Gemini live-translation model, and it's told what the
-  video is about before it starts.
-- While the voice speaks, its words appear on the video and light up as you hear them, so what
-  you read is what you hear.
-- A new look: a calm light theme, a dark theme, and the live voice on top, one click away.
-- Word highlight in five colours, with a preview of your subtitles right in the settings.
-- A setup guide for language and keys, and a key check that says plainly what's wrong with a key.
-- Newer translation models to choose from.
+- The live voice is kept on your device, tied to the video's time. A part you have heard once
+  plays its voice right on the picture, with no connection and no cost: rewind, or watch again.
+- Earlier / Later moves the voice and its words together, remembered per video.
+- On replay the voice's words are shown by the subtitle engine itself: on time, in your style,
+  with the word highlight.
+- Pausing holds the voice and the line; long speeches are kept whole.
+- You can check that the store's package is this source, file by file (below).
+
+The full list is in the [release notes](https://github.com/nuved/subvibe/releases).
 
 ## Where it works
 
@@ -233,25 +234,40 @@ SubVibe has no build step. It's vanilla JS, HTML and CSS, nothing minified or bu
 in this repo are what ships and runs.
 
 <details>
-<summary><b>Reproduce the packages and compare them with your install</b></summary>
+<summary><b>Check your copy: the store's package is this source</b></summary>
 
-Build the published packages from source:
+One command, Node 18 or newer, nothing to install:
+
+```bash
+node tools/verify/verify.mjs              # the package the Chrome Web Store serves today
+node tools/verify/verify.mjs --installed  # the copy installed in your own Chrome, Brave or Edge
+```
+
+It compares every file with the store zip of the matching GitHub release (`subvibe-store-v<version>.zip`)
+and prints `✓ the same` or the files that differ. Set aside, because the store adds them itself:
+`update_url` in `manifest.json` and the `_metadata/` folder (Google's signature of the files).
+Nothing else may differ. The store's 1330.5 passed this on 2026-12-06: 117 files identical.
+
+Why the release zip can be trusted:
+
+- GitHub Actions builds it from the version tag (`.github/workflows/release.yml`), and every file on
+  the release carries GitHub's build attestation, so anyone can check where it came from:
+  `gh attestation verify subvibe-store-v<version>.zip --repo nuved/subvibe` (from 1330.6 on).
+- The build is reproducible: `./build.sh --store` at the tag gives the same zip, byte for byte, on
+  any machine (sorted files, one date, fixed permissions). CI checks this on every push.
+- The store zip is the source with two files changed, both shown in full in `build.sh`:
+  `manifest.json` (fewer permissions and sites) and one word in `shared/edition.js` (`"full"` →
+  `"store"`). Nothing is minified, so any difference is readable.
+- Each zip has a `.files.sha256` list beside it; inside an unpacked copy,
+  `shasum -a 256 -c subvibe-store-v<version>.files.sha256` checks it without Node (the store's
+  `manifest.json` differs there by its `update_url`).
+
+Build the packages yourself:
 
 ```bash
 ./build.sh --store   # → subvibe-store-v<version>.zip, the zip uploaded to the Chrome Web Store
 ./build.sh           # → subvibe-v<version>.zip, the full edition attached to the GitHub release
 ```
-
-Verify that the published extension matches this source:
-
-1. Chrome installs extensions *unpacked* at `…/Chrome/Default/Extensions/<id>/<version>/`.
-2. `diff -r` that folder against this repo at the matching release tag (e.g. `v1330.2.0`).
-3. For a store install two files differ, and `build.sh` shows both changes in full: `manifest.json`
-   (fewer permissions and sites) and one word in `shared/edition.js` (`"full"` → `"store"`).
-   Everything else is identical, and because nothing is minified, the diff is human-readable.
-
-The `.crx` Google *serves* is re-signed and re-packaged, so it isn't byte-identical to the upload.
-The file contents are, which is what the `diff` confirms.
 </details>
 
 <details>

@@ -1,0 +1,42 @@
+name: CI
+
+# Every push to dev or main and every pull request: the unit tests, all four packages, and the proof that
+# the build is reproducible (two builds of the same source give the same zip, byte for byte) and that
+# tools/verify/verify.mjs accepts the store package it is meant to accept.
+
+on:
+  push:
+    branches: [dev, main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Unit tests
+        run: node --test tools/tests/*.test.mjs
+      - name: Build the four packages
+        run: |
+          bash build.sh
+          bash build.sh --store
+          bash build.sh --firefox
+          bash build.sh --store --firefox
+      - name: Reproducible (a second build of the same source is byte-identical)
+        run: |
+          V=$(python3 -c 'import json;print(json.load(open("manifest.json"))["version"])')
+          sha256sum subvibe-*.zip | tee first.sha256
+          mkdir again && SUBVIBE_OUT_DIR=again bash build.sh --store >/dev/null && SUBVIBE_OUT_DIR=again bash build.sh >/dev/null
+          cmp subvibe-store-v$V.zip again/subvibe-store-v$V.zip
+          cmp subvibe-v$V.zip again/subvibe-v$V.zip
+      - name: The verifier accepts the store package, unpacked as Chrome installs it
+        run: |
+          V=$(python3 -c 'import json;print(json.load(open("manifest.json"))["version"])')
+          mkdir unpacked && unzip -q subvibe-store-v$V.zip -d unpacked
+          node tools/verify/verify.mjs --dir unpacked --ref subvibe-store-v$V.zip

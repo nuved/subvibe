@@ -1,9 +1,11 @@
 name: Release
 
-# When a version tag (v1330.0.0, v1330.1.0, …) is pushed, build the extension
-# package and attach it to a GitHub Release. SubVibe has NO build step, so this
-# zip is exactly the source at that tag — anyone can download it and verify it
-# against the published Chrome Web Store extension (see README ▸ verifiable builds).
+# A version tag (v1330.6.0, …) builds the packages from that tag and publishes them on a GitHub Release:
+# the full edition (load unpacked), the store edition (the zip uploaded to the Chrome Web Store), the two
+# Firefox packages, a per-file SHA-256 list for each, and SHA256SUMS. Every file gets GitHub's build
+# attestation (Sigstore): proof that this repository's workflow built it from that tag, which anyone can
+# check with `gh attestation verify <file> --repo nuved/subvibe`. Release notes come from
+# docs/releases/<tag>.md when it exists. tools/verify/verify.mjs compares the store's package with these.
 
 on:
   push:
@@ -11,7 +13,9 @@ on:
       - 'v*'
 
 permissions:
-  contents: write        # required to create the release
+  contents: write        # create the release
+  id-token: write        # sign the attestation (Sigstore)
+  attestations: write    # store it on GitHub
 
 jobs:
   package:
@@ -20,21 +24,50 @@ jobs:
       - name: Check out the tagged source
         uses: actions/checkout@v4
 
-      - name: Build the packages (no build step — just zips the source)
+      - name: Build the packages (no build step; the zips hold the source at this tag)
         run: |
           bash build.sh             # the full edition (GitHub)
           bash build.sh --store     # the Chrome Web Store edition: the zip that is uploaded there
           bash build.sh --firefox   # same source; manifest transformed for Firefox (see build.sh)
+          bash build.sh --store --firefox
+          sha256sum subvibe-*.zip subvibe-*.files.sha256 > SHA256SUMS
+          cat SHA256SUMS
 
-      - name: Publish (or refresh) the GitHub Release with the package
+      - name: The tag matches manifest.json
+        run: |
+          V=$(python3 -c 'import json;print(json.load(open("manifest.json"))["version"])')
+          test "v$V" = "$GITHUB_REF_NAME" || { echo "tag $GITHUB_REF_NAME but manifest.json says $V"; exit 1; }
+
+      - name: Attest where the files come from
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: |
+            subvibe-*.zip
+            subvibe-*.files.sha256
+            SHA256SUMS
+
+      - name: Publish (or refresh) the GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          NOTES="Reproducible package, built from this tag by \`build.sh\`. SubVibe has no build step — the files in this zip are exactly the source at \`$GITHUB_REF_NAME\`. Verify against the published extension per the README."
-          # Idempotent: works whether or not a release for this tag already exists
-          # (so re-pushing a tag — e.g. to sign it — won't fail the workflow).
+          NOTES_FILE="docs/releases/$GITHUB_REF_NAME.md"
+          if [ -f "$NOTES_FILE" ]; then cp "$NOTES_FILE" notes.md; else echo "SubVibe $GITHUB_REF_NAME" > notes.md; fi
+          {
+            echo
+            echo "---"
+            echo
+            echo "Built by GitHub Actions from tag \`$GITHUB_REF_NAME\` (commit \`$GITHUB_SHA\`) with \`build.sh\`. SubVibe has no build step: the files in the zips are the source at this tag. Each file here carries GitHub's build attestation: \`gh attestation verify <file> --repo $GITHUB_REPOSITORY\`."
+            echo
+            echo "Check that the Chrome Web Store serves exactly this: \`node tools/verify/verify.mjs\` (or \`--installed\` for your own copy). See the README, \"Check your copy\"."
+            echo
+            echo '```'
+            cat SHA256SUMS
+            echo '```'
+          } >> notes.md
+          # Idempotent: re-pushing a tag (e.g. to sign it) refreshes the files instead of failing.
           if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
-            gh release upload "$GITHUB_REF_NAME" subvibe-*.zip --clobber
+            gh release upload "$GITHUB_REF_NAME" subvibe-*.zip subvibe-*.files.sha256 SHA256SUMS --clobber
+            gh release edit "$GITHUB_REF_NAME" --notes-file notes.md
           else
-            gh release create "$GITHUB_REF_NAME" subvibe-*.zip --title "SubVibe $GITHUB_REF_NAME" --notes "$NOTES"
+            gh release create "$GITHUB_REF_NAME" subvibe-*.zip subvibe-*.files.sha256 SHA256SUMS --title "SubVibe ${GITHUB_REF_NAME#v} · Mansoor" --notes-file notes.md
           fi

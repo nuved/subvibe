@@ -49,13 +49,20 @@ rm -f "$OUT"
 # dev state (.claude, .playwright-mcp, .superpowers) that a clean CI checkout
 # never has but a local build would otherwise bake into the store package.
 EXCLUDE=(-x "tools/*" -x "docs/*" -x "*.md" -x ".gitignore" -x ".git/*" -x ".github/*" -x "build.sh" -x "build/*" -x "service/*" -x "subvibe-*/*"
-  -x "icons/icon.svg" -x ".*" -x "*/.*" -x "*.zip" -x "*.DS_Store" -x "**/.DS_Store")
+  -x "icons/icon.svg" -x ".*" -x "*/.*" -x "*.zip" -x "*.files.sha256" -x "*.DS_Store" -x "**/.DS_Store")
 # The store package doesn't carry the Claude Code bridge's installer and host.
 [ "$STORE" = 1 ] && EXCLUDE+=(-x "bridge/*")
-zip -r -X "$OUT" . "${EXCLUDE[@]}" >/dev/null
+# Reproducible: the selected files are staged, the edition's changes written over them, and the zip is made
+# from the sorted list with one date for every file (the commit's) and fixed permissions, so the same source
+# gives the same zip on any machine. Beside it, <zip name>.files.sha256: every file's SHA-256, the list
+# tools/verify/verify.mjs and `shasum -a 256 -c` check an install against.
+WORK=$(mktemp -d)
+TMP="$WORK/pkg"; mkdir "$TMP"
+zip -r -X -q "$WORK/sel.zip" . "${EXCLUDE[@]}"
+unzip -q "$WORK/sel.zip" -d "$TMP"
+EPOCH="${SOURCE_DATE_EPOCH:-$(git log -1 --format=%ct 2>/dev/null || echo 1700000000)}"
 
 if [ "$STORE" = 1 ] || [ "$FIREFOX" = 1 ]; then
-  TMP=$(mktemp -d)
   STORE="$STORE" FIREFOX="$FIREFOX" python3 - "$TMP" <<'PY'
 import json, sys, os, re
 tmp = sys.argv[1]
@@ -103,7 +110,7 @@ if store:
     with open("shared/edition.js") as f:
         src = f.read()
     assert src.count('const NAME = "full";') == 1, "shared/edition.js: the NAME line moved"
-    os.makedirs(os.path.join(tmp, "shared"))
+    os.makedirs(os.path.join(tmp, "shared"), exist_ok=True)
     with open(os.path.join(tmp, "shared", "edition.js"), "w") as f:
         f.write(src.replace('const NAME = "full";', 'const NAME = "store";'))
 
@@ -133,11 +140,35 @@ with open(os.path.join(tmp, "manifest.json"), "w") as f:
     json.dump(m, f, indent=2, ensure_ascii=False)
     f.write("\n")
 PY
-  (cd "$TMP" && zip -r -X "$OUT" . >/dev/null)
-  rm -rf "$TMP"
 fi
 
+SUMS="${OUT%.zip}.files.sha256"
+EPOCH="$EPOCH" python3 - "$TMP" "$SUMS" <<'PY'
+import hashlib, os, sys
+root, sums = sys.argv[1], sys.argv[2]
+t = int(os.environ["EPOCH"]) // 2 * 2  # zip keeps even seconds
+files = []
+for d, dirs, fs in os.walk(root):
+    os.chmod(d, 0o755)
+    for f in fs:
+        p = os.path.join(d, f)
+        os.chmod(p, 0o644)
+        os.utime(p, (t, t))
+        files.append(os.path.relpath(p, root).replace(os.sep, "/"))
+files.sort()
+with open(os.path.join(root, "..", "list"), "w") as f:
+    f.write("\n".join(files) + "\n")
+with open(sums, "w") as f:
+    for p in files:
+        with open(os.path.join(root, p), "rb") as g:
+            f.write(hashlib.sha256(g.read()).hexdigest() + "  " + p + "\n")
+PY
+(cd "$TMP" && TZ=UTC zip -X -D -q "$OUT" -@ < "$WORK/list")
+rm -rf "$WORK"
+
 echo "✓ Built $OUT"
+echo "  SHA-256 $(python3 -c 'import hashlib,sys;print(hashlib.sha256(open(sys.argv[1],"rb").read()).hexdigest())' "$OUT")"
+echo "  per-file list: $(basename "$SUMS")"
 if [ "$STORE" = 1 ]; then
   echo "  Store edition: upload this one to the Chrome Web Store."
 else
