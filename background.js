@@ -3300,6 +3300,10 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         case "LIVE_QUERY":
           sendResponse({ running: liveActive, tabId: liveTabId, hasOffscreen, note: liveActive ? liveNoteText : "" }); // hasOffscreen=false on Firefox (no offscreen API) → popup marks Live as Chrome-only
           break;
+        case "LIVE_KEPT": // the capture page → the Live tab: kept lines as timed cues while the kept voice plays
+          if (liveTabId != null) chrome.tabs.sendMessage(liveTabId, { type: "LIVE_KEPT", covered: !!msg.covered, base: msg.base, target: msg.target, cues: msg.cues || [] }).catch(() => {});
+          sendResponse({ ok: true });
+          break;
         case "LIVE_TEXT":
           if (liveTabId != null) chrome.tabs.sendMessage(liveTabId, { type: "LIVE_LINE", original: msg.original, translated: msg.translated }).catch(() => {});
           sendResponse({ ok: true });

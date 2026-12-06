@@ -37,9 +37,13 @@ try {
     await __svLiveVoice.seedRange(base, "fa", 0, 20000);
     const words = Array.from({ length: 30 }, (_, i) => "word" + i).join(" "); // three pages of about 90 characters
     await __svLiveVoice.seedLine(base, "fa", 10000, 12800, words, "Und weißt du, was mir gerade einfällt?");
-    out.texts = [];
+    out.texts = []; out.kept = [];
     const send = chrome.runtime.sendMessage.bind(chrome.runtime);
-    chrome.runtime.sendMessage = (m, ...rest) => { if (m && m.type === "LIVE_TEXT") out.texts.push({ v: Math.round(clock.v0 + (wallNow() - clock.w0)), text: m.translated, orig: m.original }); return send(m, ...rest); };
+    chrome.runtime.sendMessage = (m, ...rest) => {
+      if (m && m.type === "LIVE_TEXT") out.texts.push({ v: Math.round(clock.v0 + (wallNow() - clock.w0)), text: m.translated, orig: m.original });
+      if (m && m.type === "LIVE_KEPT") out.kept.push({ v: clock ? Math.round(clock.v0 + (wallNow() - clock.w0)) : null, covered: m.covered, target: m.target, cues: m.cues });
+      return send(m, ...rest);
+    };
     const orig = AudioBufferSourceNode.prototype.start;
     let clock = null;
     AudioBufferSourceNode.prototype.start = function (when, off) {
@@ -56,13 +60,13 @@ try {
       }
     }
     await play(8000, 5500);              // through both sentences
-    out.a = { starts: out.starts.splice(0), connects: out.connects, covered: kv.covered, texts: out.texts.splice(0) };
+    out.a = { starts: out.starts.splice(0), connects: out.connects, covered: kv.covered, texts: out.texts.splice(0), kept: out.kept.splice(0) };
     await play(10600, 900);              // seek into the first sentence: it starts 600 ms in
     out.b = { starts: out.starts.splice(0), muteLeft: lvSeekMuteUntil - Date.now() };
     await play(9000, 2200, 0.5);         // the nudge: half a second later
     out.c = { starts: out.starts.splice(0) };
     await play(30000, 1000);             // a part never heard: Google again
-    out.d = { connects: out.connects, covered: kv.covered };
+    out.d = { connects: out.connects, covered: kv.covered, kept: out.kept.splice(0) };
     // The video pauses on a part never heard: the voice's output waits and the words arriving are held until play.
     ensureOut();
     const vNow = Math.round(clock.v0 + (wallNow() - clock.w0));
@@ -88,9 +92,13 @@ try {
   check("a seek drops the old spot's voice and words for about one lag", r.b.muteLeft > 0 && r.b.muteLeft < 3500, "ms left " + r.b.muteLeft);
   check("nudge +0.5 s starts sentence 1 at 10.5 s", r.c.starts[0] && near(r.c.starts[0].v, 10500, 60), JSON.stringify(r.c.starts[0]));
   check("leaving the kept part opens the connection again", r.d.connects >= 1 && r.d.covered === false, "connects " + r.d.connects);
-  const t = r.a.texts;
-  check("replay shows the kept line whole, page by page from 10.0 s", t.length >= 3 && t[0].text.startsWith("word0 ") && near(t[0].v, 10000, 150) && t[t.length - 1].text.endsWith("word29"), JSON.stringify(t.map((x) => x.v + ":" + x.text.split(" ")[0] + "…" + x.text.split(" ").pop())));
-  check("replay shows the kept spoken line with it", t.length && t[0].orig === "Und weißt du, was mir gerade einfällt?", t.length ? JSON.stringify(t[0].orig) : "no line");
+  const k = r.a.kept, k0 = k[0] || { cues: [] }, cs = k0.cues;
+  check("entering the kept part sends its lines once, as timed cues for the tab's subtitle engine", k.length === 1 && k0.covered === true && k0.target === "fa", JSON.stringify(k.map((x) => [x.v, x.covered, x.cues.length])));
+  check("the kept line is cut into pages from 10.0 s, all its words kept", cs.length >= 3 && cs[0].tr.startsWith("word0 ") && cs[0].startMs === 10000 && cs.map((c) => c.tr).join(" ") === Array.from({ length: 30 }, (_, i) => "word" + i).join(" "), JSON.stringify(cs.map((c) => c.startMs + "-" + c.endMs + ":" + c.tr.split(" ")[0] + "…" + c.tr.split(" ").pop())));
+  check("pages are timed on the kept voice: none starts in the silence 11.0–12.0 s", cs.every((c) => !(c.startMs > 11000 && c.startMs < 12000)), JSON.stringify(cs.map((c) => c.startMs)));
+  check("the spoken line rides with the pages, nothing lost", cs.map((c) => c.text).filter(Boolean).join(" ") === "Und weißt du, was mir gerade einfällt?", JSON.stringify(cs.map((c) => c.text)));
+  check("no line text is sent the old way while the kept voice plays", r.a.texts.length === 0, r.a.texts.length + " LIVE_TEXT");
+  check("leaving the kept part tells the tab (covered: false)", r.d.kept.some((x) => x.covered === false), JSON.stringify(r.d.kept.map((x) => x.covered)));
   check("pause: the voice's output waits and no words reach the screen", r.e.ctxPaused === "suspended" && r.e.sentWhilePaused === 0, JSON.stringify(r.e));
   check("play: the voice goes on and the held words show", r.e.ctxPlay === "running" && r.e.sentAfter.join() === "سلام", JSON.stringify(r.e));
   check("no page errors", !errs.length, errs.join(" | "));

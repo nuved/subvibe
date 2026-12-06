@@ -532,7 +532,7 @@ function sendLiveText(final) {
   // (content/common.js liveFitStep). Cut here at 90 characters too, two pagers left a word or two alone on a
   // row ("mir") and started the next mid-phrase, seen on the operator's German video 2026-12-06.
   const orig = displayPage(lvTurn.orig, 400), out = displayPage(lvTurn.out, 90);
-  // While the kept voice plays, its own line is on screen (kvShowLine). The live session's last words from before
+  // While the kept voice plays, its kept lines are on screen (the tab's subtitle engine, kvSendKept). The live session's last words from before
   // the rewind would alternate with it, a line flashing between two texts.
   if (kv && kv.covered) { if (final) lvTurn = { orig: "", out: "" }; return; }
   if (lvVidPaused) { if (orig || out) lvHeldText = { orig, out, final }; if (final) lvTurn = { orig: "", out: "" }; return; }
@@ -595,7 +595,7 @@ function kvBegin() {
     hist: [], onsets: [], cut: LV.cutter(), prev: null, textFrom: 0,
     ranges: { open: null, done: [] }, rangesDirty: false, rangesSavedAt: 0,
     items: [], decoded: new Map(), loading: new Set(), playing: new Map(), started: new Set(), round: 0,
-    placed: [], line: null, pendLines: [], lines: [], linesDirty: false, shownText: null,
+    placed: [], line: null, pendLines: [], lines: [], linesDirty: false, linesRev: 0, keptSig: "",
     shift: 0, covered: false, coveredSince: 0, rec: false, epoch: -1, paused: true, tick: 0, putQ: Promise.resolve(),
   };
   kv.tick = setInterval(kvDecide, 100);
@@ -649,7 +649,7 @@ function kvSeeked() {
   lvTurn = { orig: "", out: "" };
   clearTimeout(lvPartialT); lvPartialT = 0; clearTimeout(lvFlushT); lvFlushT = 0;
   lvSeekMuteUntil = Date.now() + Math.min(3500, Math.max(800, (lvLagMs || 1500) + 300));
-  if (kv) { kv.line = null; kv.shownText = null; }
+  if (kv) kv.line = null;
   lvHeldText = null;
 }
 
@@ -657,7 +657,7 @@ async function kvLoad(base) {
   const k = kv;
   if (k.base) { kvSaveRanges(k, true); const u = k.cut.flush(); if (u) kvStore(u, k); }
   k.base = base; k.loaded = false; k.items = []; k.ranges = { open: null, done: [] }; k.onsets = []; k.prev = null;
-  k.lines = []; k.pendLines = []; k.line = null; k.shownText = null;
+  k.lines = []; k.pendLines = []; k.line = null; k.linesRev++; kvSendKept(k, []);
   k.decoded.clear(); k.started.clear(); kvStopAll();
   if (!base) return;
   const r = await chrome.runtime.sendMessage({ type: "LIVE_VOICE_INDEX", prefix: LV.prefix(base, k.target) }).catch(() => null);
@@ -665,6 +665,7 @@ async function kvLoad(base) {
   k.items = ((r && r.items) || []).map((x) => ({ key: x.key, v: LV.vOfKey(x.key), ms: x.ms || 0 })).filter((x) => x.v != null).sort((a, b) => a.v - b.v);
   k.ranges.done = LV.mergeRanges(k.ranges.done.concat((r && r.ranges) || []));
   k.lines = ((r && r.lines) || []).filter((l) => l && l.text && l.end > l.v);
+  k.linesRev++;
   k.loaded = true;
   kvDecide();
 }
@@ -693,9 +694,9 @@ function kvDecide() {
     k.rangesDirty = true;
   }
   if ((k.rangesDirty || k.linesDirty) && Date.now() - k.rangesSavedAt > 5000) kvSaveRanges(k);
+  kvSendKept(k, ranges); // paused too: a seek while paused lands on its kept line
   if (s.paused) return;
   kvReplay(t, s.rate || 1, ranges);
-  kvShowLine(k, t, ranges);
 }
 
 function kvReplay(t, rate, ranges) {
@@ -730,19 +731,19 @@ function kvReplay(t, rate, ranges) {
   }
 }
 
-// The voice's words on replay: the whole kept line, page by page at the pace it is spoken (shared/livevoice.js
-// lineAt), sent like Live's own lines. The first viewing can only grow a line word by word as it arrives.
-function kvShowLine(k, t, ranges) {
-  if (!k.covered) { k.shownText = null; return; }
-  const lines = k.lines.filter((l) => LV.inRanges(ranges, l.v));
-  const txt = LV.lineAt(lines, t, k.shift, 90);
-  // The spoken line too (kept since 2026-12-06): a learner reads the original with the voice on a second viewing.
-  // Paged a little shorter, the original is usually the big line.
-  const orig = txt ? LV.lineAt(lines, t, k.shift, 70, "orig") || "" : "";
-  const both = txt ? orig + "\n" + txt : null;
-  if (!txt || both === k.shownText) { if (!txt) k.shownText = null; return; }
-  k.shownText = both;
-  chrome.runtime.sendMessage({ type: "LIVE_TEXT", original: orig, translated: txt, partial: false }).catch(() => {});
+// The voice's words on replay: where the kept voice plays, its kept lines go to the tab as timed cues
+// (shared/livevoice.js cuesOf) and the tab's subtitle engine shows them on the video's time, with the same
+// nudge as the voice, so the text and the voice are one. Sent when the playhead enters a kept part, when a
+// line is added there, and {covered: false} when it leaves; the first viewing grows its line as before.
+// Sent again every 10 s while on: a tab reloaded inside a kept part has nothing until it hears it (the tab only
+// re-reads the list when it changed).
+function kvSendKept(k, ranges) {
+  const on = !!(k.covered && k.lines.length);
+  const sig = on ? k.base + "|" + k.linesRev + "|" + k.items.length + "|" + ranges.length : "";
+  if (sig === k.keptSig && !(on && Date.now() - (k.keptAt || 0) > 10000)) return;
+  k.keptSig = sig; k.keptAt = Date.now();
+  const cues = on ? LV.cuesOf(k.lines, k.items, ranges) : [];
+  chrome.runtime.sendMessage({ type: "LIVE_KEPT", covered: on, base: k.base, target: k.target, cues }).catch(() => {});
 }
 
 function kvStopAll() {
@@ -775,8 +776,8 @@ function kvForget(prefix) {
   if (k.base && (k.base + ":live:").startsWith(prefix)) {
     kvStopAll();
     k.items = []; k.decoded.clear(); k.ranges = { open: null, done: [] }; k.rangesDirty = false;
-    k.lines = []; k.pendLines = []; k.linesDirty = false; k.shownText = null;
-    k.covered = false; applyLiveSync();
+    k.lines = []; k.pendLines = []; k.linesDirty = false; k.linesRev++;
+    k.covered = false; applyLiveSync(); kvSendKept(k, []);
   }
   k.putQ = k.putQ.then(() => chrome.runtime.sendMessage({ type: "AUDIO_DELETE", prefix }).catch(() => {}));
 }
@@ -824,7 +825,7 @@ function kvResolveLines(k) {
   k.pendLines = k.pendLines.filter((l) => {
     if (now - l.lastWall < 3000) return true; // its last sentence may still be closing
     const span = LV.spanOf(k.placed, l);
-    if (span && span.base === k.base) { k.lines = LV.mergeLines(k.lines, { v: span.v, end: span.end, text: l.text.slice(0, 1000), orig: (l.orig || "").slice(0, 1000) }); k.linesDirty = true; }
+    if (span && span.base === k.base) { k.lines = LV.mergeLines(k.lines, { v: span.v, end: span.end, text: l.text.slice(0, 1000), orig: (l.orig || "").slice(0, 1000) }); k.linesDirty = true; k.linesRev++; }
     return false;
   });
 }
