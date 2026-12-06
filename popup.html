@@ -44,6 +44,14 @@
       display: inline-flex; align-items: center; justify-content: center; cursor: pointer;
       transition: color var(--t-fast), border-color var(--t-fast); }
     .gearbtn:hover, .gearbtn.on { color: var(--coral-600); border-color: var(--coral-600); }
+    /* Settings is a page of its own: nothing of the main view shows under it (popup.js openSettings). */
+    body.settings-open .hero, body.settings-open #tabBar, body.settings-open .pane:not(.settingspane),
+    body.settings-open #shotRow, body.settings-open #clipRow, body.settings-open .bottombar,
+    body.settings-open .scopeline, body.settings-open #updNote { display: none !important; }
+    .settingshead { display: flex; align-items: center; gap: 12px; padding: 4px 16px 6px; }
+    .backbtn { min-height: 32px; padding: 0 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); font: inherit; font-weight: 600; cursor: pointer; }
+    .backbtn:hover { border-color: var(--accent); }
+    .settingstitle { font-size: 15px; font-weight: 700; }
 
     .hero { padding: 2px 16px 12px; }
     .hero .livecard { padding: 13px; gap: 10px; }
@@ -475,6 +483,13 @@
 
     /* sync dock: − / typed delay / + with a reset underneath (− earlier, + later) */
     .syncdock { margin-top: 7px; }
+    .voicedock { margin: 4px 0 0; }
+    .syncval input { height: 35px; box-sizing: border-box; }
+    .voicedock .syncval input { height: 33px; } /* the card's controls are 33 px tall */
+    .voicedock .syncreset { margin-top: 4px; }
+    #liveKeptForget { min-height: 24px; }
+    .voicedock.idle .syncrow { opacity: .5; }
+    .voicehint { text-align: center; margin: 6px 0 0; }
     .synclbls { display: flex; justify-content: space-between; color: var(--text2); font-size: 11px; font-weight: 600; margin: 0 2px 5px; }
     .syncrow { display: flex; align-items: center; gap: 7px; }
     .syncrow .syncbtn { flex: none; padding: 8px 11px; background: var(--panel); color: var(--text); border: 1px solid var(--border); font-weight: 700; }
@@ -482,7 +497,6 @@
     .syncval { position: relative; flex: 1; }
     .syncval input { width: 100%; text-align: center; font-weight: 700;
       padding: 8px 26px 8px 11px; background: var(--panel); } /* same skin as .syncbtn */
-    .syncval input:focus { border-color: var(--text2); } /* soft gray ring, not the accent blue */
     .syncval input::-webkit-inner-spin-button, .syncval input::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
     .syncunit { position: absolute; right: 10px; top: 50%; transform: translateY(-50%);
       color: var(--muted); font-size: 11px; pointer-events: none; }
@@ -613,7 +627,7 @@
       </p>
       <p class="ver" id="verTag"></p>
     </div>
-    <button id="gearBtn" class="gearbtn" title="API keys">
+    <button id="gearBtn" class="gearbtn" title="Settings" aria-label="Settings">
       <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.01a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
     </button>
   </header>
@@ -646,22 +660,42 @@
       <!-- What Live is doing right now, in words, where it can be seen (it used to sit inside the closed fold below). -->
       <div id="liveStatus" class="hint"></div>
       <div id="liveNumbers" class="hint livenum" hidden></div>
+      <!-- Live's kept voice (offscreen-live.js, shared/livevoice.js): where this video was heard before, the voice
+           plays on the picture, and this moves it like the subtitle nudge. Saved per video. -->
+      <div class="syncdock voicedock" id="liveVoiceSync" hidden>
+        <div class="synclbls"><span>Voice earlier</span><span>Voice later</span></div>
+        <div class="syncrow">
+          <button id="lvShiftBack" class="syncbtn" title="The kept voice 0.1 s earlier">−0.1s</button>
+          <span class="syncval">
+            <input id="lvShiftInput" type="text" inputmode="decimal" placeholder="0.0" title="Move the kept voice, in seconds: negative is earlier, positive later. Saved for this video." />
+            <span class="syncunit">s</span>
+          </span>
+          <button id="lvShiftFwd" class="syncbtn" title="The kept voice 0.1 s later">+0.1s</button>
+        </div>
+        <button id="lvShiftReset" class="syncreset">↺ Reset to 0.0s</button>
+        <p class="hint voicehint" id="lvShiftHint" hidden>Moves the kept voice. Rewind a little to hear it.</p>
+      </div>
       <details class="customize" id="liveSettingsFold">
-        <summary>Live settings <span class="hint">sound source · timing · note</span></summary>
+        <summary>Live settings <span class="hint">sound · original · note</span></summary>
         <div class="row liverow">
           <span class="rowlbl">Sound source</span>
-          <select id="liveDevice" style="flex:1;" title="Pick your loopback device (e.g. BlackHole) to hear the tab's audio — shared with the audio-transcription fallback"></select>
+          <select id="liveDevice" style="flex:1;"></select>
+        </div>
+        <div class="row liverow">
+          <span class="rowlbl">Original volume</span>
+          <input type="range" id="liveOrigVol" min="0" max="60" step="5" style="flex:1;" title="How loud the video's own sound stays under the voice" />
+          <span class="sizeval" id="liveOrigVolVal"></span>
         </div>
         <div class="row liverow">
           <label class="rowlbl" for="liveSync">Original sound</label>
-          <select id="liveSync" style="flex:1;" title="The translated voice runs a few seconds behind. The original sound you hear under it waits the same time, so the two match.">
-            <option value="auto">Auto: waits for the voice</option>
-            <option value="off">On time: does not wait</option>
-            <option value="1">1 s</option>
-            <option value="2">2 s</option>
-            <option value="3">3 s</option>
-            <option value="4">4 s</option>
-            <option value="5">5 s</option>
+          <select id="liveSync" style="flex:1;" title="The first time through, the voice runs a few seconds behind the picture. Holding the original back keeps the two together. Where the voice was kept, both play on time.">
+            <option value="auto">Wait for the voice</option>
+            <option value="off">Stay with the picture</option>
+            <option value="1">Wait 1 s</option>
+            <option value="2">Wait 2 s</option>
+            <option value="3">Wait 3 s</option>
+            <option value="4">Wait 4 s</option>
+            <option value="5">Wait 5 s</option>
           </select>
         </div>
         <div class="row liverow">
@@ -669,10 +703,10 @@
           <label for="liveBrief">Tell the interpreter about the video</label>
           <span class="info" title="Before Live starts, the translator is told the video's title, your kept names and terms, and, where the video has captions, the names and terms heard in it, so they come out right. Reading the captions is one small request on your Gemini key (about $0.001 a video, shown in Activity). Needs Gemini 4 Live Translate.">i</span>
         </div>
-        <div class="row liverow">
-          <label class="switch"><input type="checkbox" id="liveText" /><span class="slider"></span></label>
-          <label for="liveText">Show the voice's words on the video</label>
-          <span class="info" title="On: while Live speaks, the translated line on the video is what the voice says, so you read what you hear. Off: the video keeps its timed subtitles and their translation, which can use other words than the voice. In Original only, the video's captions always stay.">i</span>
+
+        <div class="row liverow" id="liveKeptRow" hidden>
+          <span class="hint" id="liveKeptText" style="flex:1;"></span>
+          <button class="linkbtn" id="liveKeptForget" title="Delete the voice kept for this video. The next viewing asks Google again.">Forget it</button>
         </div>
         <div id="liveNote" class="livenote" hidden>
           <span class="hint">What it was told for this video</span>
@@ -700,31 +734,24 @@
       <button type="button" class="segopt" data-mode="translate"><b>Translate</b><small id="modeTransSub">translation on the video</small></button>
     </div>
     <div class="hint" id="subModeHint" style="margin-top:7px;"></div>
+    <div class="row" id="liveWordsRow" hidden>
+          <label class="switch"><input type="checkbox" id="liveText" /><span class="slider"></span></label>
+          <label for="liveText">Show the voice's words on the video</label>
+          <span class="info" title="On: while Live speaks, the translated line on the video is what the voice says, so you read what you hear. Off: the video keeps its timed subtitles and their translation, which can use other words than the voice. In Original only, the video's captions always stay.">i</span>
+        </div>
   </section>
 
   <!-- Everything translation-specific: hidden unless the mode is Translate. -->
   <div id="translateOnly">
 
-  <!-- Translation engine -->
-  <section>
+  <!-- Who translates the subtitles: one line here; the picker itself is set once, on the gear page
+       (operator 2026-12-06: the engine and four model buttons under a running Live did nothing there). -->
+  <section id="engineSection">
     <div class="row" style="margin-top:0;">
-      <span class="rowlbl">Translation engine</span>
-      <select id="translationProvider" style="flex:1;">
-        <option value="openai">OpenAI GPT-6 Luna (cheapest)</option>
-        <option value="claude">Claude (Anthropic API key)</option>
-        <option value="claude-cli">Claude Code (your Claude subscription)</option>
-      </select>
+      <span class="hint" id="engineLine" style="flex:1;"></span>
+      <button type="button" class="linkbtn" id="engineChange">Change</button>
     </div>
     <div id="translationProviderWarn" class="selwarn" hidden></div>
-    <div class="row" id="claudeModelRow">
-      <span class="rowlbl">Claude model</span>
-      <div class="seg2" role="radiogroup" aria-label="Claude model">
-        <button type="button" class="segopt" data-model="claude-haiku-5-5"><b>Haiku 5.5</b><small>fastest, cheapest</small></button>
-        <button type="button" class="segopt" data-model="claude-sonnet-5-5"><b>Sonnet 5.5</b><small>quick and good</small></button>
-        <button type="button" class="segopt" data-model="claude-opus-5-5"><b>Opus 5.5</b><small>strong</small></button>
-        <button type="button" class="segopt" data-model="claude-fable-5-2"><b>Fable 5.2</b><small>most capable, slowest</small></button>
-      </div>
-    </div>
   </section>
 
   <!-- API keys live in their own "Keys" tab now (last tab). -->
@@ -767,7 +794,7 @@
     <div id="filmModeBox">
     <section>
       <details class="customize" id="dubFold" name="subFolds">
-        <summary>Film mode <span class="hint">a voice reads the subtitles · about $0.80 per 2 h</span></summary>
+        <summary>Read the subtitles aloud <span class="hint">on time · about $0.80 per 2 h</span></summary>
       <div class="row" style="margin-top:9px;">
         <label class="switch"><input type="checkbox" id="dubEnabled" /><span class="slider"></span></label>
         <label for="dubEnabled">Speak the subtitles on time</label>
@@ -944,7 +971,7 @@
         <div class="syncrow">
           <button id="syncBack" class="syncbtn" title="Subtitles 0.25s earlier">−0.25s</button>
           <span class="syncval">
-            <input id="syncInput" type="number" step="0.25" min="-15" max="15" placeholder="0.00" title="Subtitle delay in seconds — negative shows them earlier, positive later. Type a value like -1.5 or 8" />
+            <input id="syncInput" type="text" inputmode="decimal" placeholder="0.00" title="Subtitle delay in seconds — negative shows them earlier, positive later. Type a value like -1.5 or 8" />
             <span class="syncunit">s</span>
           </span>
           <button id="syncFwd" class="syncbtn" title="Subtitles 0.25s later">+0.25s</button>
@@ -1022,7 +1049,11 @@
   </section>
   </div>
 
-  <div class="pane" data-pane="keys" hidden>
+  <div class="pane settingspane" data-pane="keys" hidden>
+  <div class="settingshead">
+    <button type="button" class="backbtn" id="settingsBack">← Back</button>
+    <span class="settingstitle">Settings</span>
+  </div>
   <!-- Popup appearance — light is the brand default; dark for night viewing;
        auto follows the OS. Lives with the gear (settings-ish) pane. -->
   <section>
@@ -1035,6 +1066,27 @@
       </div>
     </div>
     <a href="welcome.html" class="openWelcome setuplink" style="text-align:left;">Setup guide: language, keys, where to click →</a>
+  </section>
+  <!-- Subtitle translator (moved from the Subtitles tab 2026-12-06). -->
+  <section id="translatorSection">
+    <div class="lbl">Subtitle translator <span class="hint">writes the subtitles; Live has its own voice and words</span></div>
+    <div class="row">
+      <span class="rowlbl">Engine</span>
+      <select id="translationProvider" style="flex:1;">
+        <option value="openai">OpenAI GPT-6 Luna (cheapest)</option>
+        <option value="claude">Claude (Anthropic API key)</option>
+        <option value="claude-cli">Claude Code (your Claude subscription)</option>
+      </select>
+    </div>
+    <div class="row" id="claudeModelRow">
+      <span class="rowlbl">Claude model</span>
+      <div class="seg2" role="radiogroup" aria-label="Claude model">
+        <button type="button" class="segopt" data-model="claude-haiku-5-5"><b>Haiku 5.5</b><small>fastest, cheapest</small></button>
+        <button type="button" class="segopt" data-model="claude-sonnet-5-5"><b>Sonnet 5.5</b><small>quick and good</small></button>
+        <button type="button" class="segopt" data-model="claude-opus-5-5"><b>Opus 5.5</b><small>strong</small></button>
+        <button type="button" class="segopt" data-model="claude-fable-5-2"><b>Fable 5.2</b><small>most capable, slowest</small></button>
+      </div>
+    </div>
   </section>
   <!-- API keys — one place for every provider's key. The Dub and Translate tabs
        point here when the key their feature needs is missing. -->

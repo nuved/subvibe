@@ -252,6 +252,17 @@ function card(g) {
     });
   }
 
+  // Live's kept voice (offscreen-live.js): replayed on the picture on the next viewing, offline.
+  audioRows(`${g.base}:live:`).then((rows) => {
+    const ms = rows.filter((r) => /#\d+$/.test(r.key)).reduce((a, r) => a + (r.ms || 0), 0);
+    if (!ms) return;
+    stats.textContent += (stats.textContent ? " · " : "") + `${Math.max(1, Math.round(ms / 60000))} min Live voice kept`;
+    act.insertBefore(iconBtn("x", "", "Delete the Live voice kept for this video (the next viewing asks Google again)", async () => {
+      await chrome.runtime.sendMessage({ type: "AUDIO_DELETE", prefix: `${g.base}:live:` }).catch(() => null);
+      refresh();
+    }, "quiet"), grow);
+  }).catch(() => {});
+
   act.appendChild(grow);
   act.appendChild(iconBtn("trash", "", "Remove this video's cached subtitles", async () => {
     await chrome.runtime.sendMessage({ type: "CACHE_DELETE", prefix: g.base }).catch(() => null);

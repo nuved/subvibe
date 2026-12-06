@@ -115,6 +115,12 @@
     return null;
   }
   function send(msg) {
+    // While Live runs and its transcript is the translated line (liveOwnsText), the voice's own words are on
+    // screen: no subtitle line goes to the text engine (Claude or OpenAI), whatever path asks. Starting Live
+    // already tears the engine down; this stops a request a racing path could still make (operator,
+    // 2026-12-06: paying twice, and a written line that doesn't match the voice). The promise is left
+    // pending on purpose: an empty reply would be cached as the "translation".
+    if (msg && msg.type === "TRANSLATE" && liveMode && liveOwnsText) { dbgSub.liveHeld = (dbgSub.liveHeld || 0) + 1; return new Promise(() => {}); }
     return new Promise((resolve) => {
       if (!extAlive()) { resolve({ error: "SubVibe was reloaded — refresh the tab.", dead: true }); return; }
       try {
@@ -1721,7 +1727,12 @@
 
   // Perfect-sync display: cues carry their own timing, and we translate a window
   // AHEAD of the playhead so each line is ready before it's needed.
-  async function runCueListMode(settings, video, cueList, gen) {
+  // opts.kept (Live's kept lines, liveKeptStart): cues arrive translated ({text: spoken, tr}), each its own
+  // sentence group; time = the video's + kept.offsetMs() (the voice's nudge); nothing is read from or written
+  // to the translation cache, no Dub, no caption file ingested; kept.fresh() hands a newer list when a line
+  // was added.
+  async function runCueListMode(settings, video, cueList, gen, opts) {
+    const kept = (opts && opts.kept) || null;
     adapter = pickAdapter();
     teardown();
     cueListActive = true; // claim the engine so streamed-in cues don't restart us
@@ -1746,7 +1757,7 @@
     let nearMatchLogs = 0;
     const cacheMaps = {}, cacheStarts = {}, cacheTextMaps = {};
     for (const tg of settings.targets) {
-      const cached = (await send({ type: "CACHE_GET", key: `${base}:auto:${tg}` }))?.track;
+      const cached = kept ? null : (await send({ type: "CACHE_GET", key: `${base}:auto:${tg}` }))?.track;
       const rows = cached?.cues || [];
       cacheMaps[tg] = new Map(rows.map((c) => [c.startMs, c]));
       cacheStarts[tg] = rows.map((c) => c.startMs).sort((a, b) => a - b);
@@ -1824,13 +1835,14 @@
         // of inserting a duplicate. Otherwise it showed "X X X", got translated 3×,
         // and the duplicate cues confused auto-sync (jittery shift).
         const last = cues.length ? cues[cues.length - 1] : null;
-        if (last && f.text && normCue(last.original) === normCue(f.text) && f.startMs - (last.endMs || last.startMs) < 2000) {
+        if (!kept && last && f.text && normCue(last.original) === normCue(f.text) && f.startMs - (last.endMs || last.startMs) < 2000) {
           if ((f.endMs || f.startMs) > (last.endMs || last.startMs)) last.endMs = f.endMs;
           continue;
         }
         const cue = { startMs: f.startMs, endMs: f.endMs, original: f.text, t: {} };
         if (f.w) cue.w = f.w; // per-word offsets (YouTube ASR) — feeds the karaoke highlight
         applyCache(cue);
+        if (kept && f.tr) cue.t[kept.target] = String(f.tr).replace(/\s+/g, " ").trim(); // Live's own words, as heard
         insertCue(cues, cue);
       }
     };
@@ -1845,7 +1857,7 @@
       while (i < list.length) {
         const start = i;
         let txt = list[i].original, brokeBy = "end";
-        while (i + 1 < list.length) {
+        while (!kept && i + 1 < list.length) { // kept Live cues carry their own translation each: one cue, one group
           if (SENT_END.test((list[i].original || "").trim())) { brokeBy = "sent"; break; }
           if (list[i + 1].startMs - list[i].endMs > 1400) { brokeBy = "gap"; break; }
           if (txt.length > 110 || (i - start) >= 4) { brokeBy = "limit"; break; }
@@ -1854,7 +1866,7 @@
         // "closed" = a complete unit safe to translate; an open last group is still
         // accumulating (streaming) so we wait. A full file's last cue usually ends
         // a sentence, so it closes too.
-        const closed = brokeBy !== "end" || SENT_END.test((list[i].original || "").trim());
+        const closed = !!kept || brokeBy !== "end" || SENT_END.test((list[i].original || "").trim());
         const grp = { orig: txt.replace(/\s+/g, " ").trim(), cues: list.slice(start, i + 1), t: {}, closed };
         grp.spk = (grp.cues.find((c) => c.spk) || {}).spk;
         for (const tg of settings.targets) if (grp.cues.every((c) => c.t[tg])) grp.t[tg] = grp.cues[0].t[tg];
@@ -3509,7 +3521,7 @@
         if (performance.now() - calibAt > calibIv) { calibAt = performance.now(); try { autoCalibrate(cues, video); } catch {} }
       } else if (liveAutoOffsetMs) { liveAutoOffsetMs = 0; } // a clip that proved to be VOD: drop any stale auto-shift
       // Manual nudge + auto-align apply to LIVE only — VOD is frame-exact off currentTime.
-      const t = playheadMs(video) + (isLiveStream ? (liveOffsetMs + liveAutoOffsetMs) : 0);
+      const t = playheadMs(video) + (isLiveStream ? (liveOffsetMs + liveAutoOffsetMs) : 0) + (kept ? kept.offsetMs() : 0);
       let i = findCue(cues, t);
       // LIVE: if the (offset-shifted) lookup ran PAST the newest cue, show the newest
       // one instead of going blank. Live's caption delay varies per channel, so a
@@ -3621,7 +3633,7 @@
     const persist = debounce(() => {
       // Don't cache LIVE: it's not replayable, and all live channels share the same
       // clip key (/gp/video/livetv) so caching would mix channels and pollute the Library.
-      if (isLiveStream) return;
+      if (isLiveStream || kept) return; // Live's kept lines are stored by the capture page (:lines), not as a translation
       for (const tg of settings.targets) {
         send({ type: "CACHE_PUT", key: `${base}:auto:${tg}`,
           track: { site: adapter?.site, videoId, source: "auto", target: tg, model: "gpt-6-luna", createdAt: new Date().toISOString(),
@@ -3631,7 +3643,7 @@
       }
     }, 3000);
     rafId = requestAnimationFrame(tick);
-    if (window.__svDub) window.__svDub.attach({
+    if (window.__svDub && !kept) window.__svDub.attach({ // under kept lines the kept voice speaks
       base: `${base}:auto:${settings.targets[0] || "en"}`,
       target: settings.targets[0] || null,
       getVideo: () => liveVideoEl(video),
@@ -3647,7 +3659,7 @@
     // free and instant, which is SubVibe's whole replay story.
     const tgs0 = settings.targets || [];
     const cachedReady = tgs0.length && cues.length ? cues.filter((c) => tgs0.every((g) => c.t[g])).length / cues.length : 0;
-    setStatus(cachedReady > 0.9 ? "Replaying from cache — free, no API cost ✓" : "Subtitles ready — pre-translating ahead.");
+    if (!kept) setStatus(cachedReady > 0.9 ? "Replaying from cache — free, no API cost ✓" : "Subtitles ready — pre-translating ahead.");
     console.info(`[CopilotSubs] perfect-sync ON — ${cues.length} cues`);
 
     // Translate the next ~30s ahead of the playhead, one batch at a time.
@@ -3677,7 +3689,8 @@
         const native = readVideoCueList(video);
         if (native && native.length) onInterceptedCues(native); // dedups into interceptedCues
       }
-      const fresh = getAllCues(video);
+      const fresh = kept ? kept.fresh() : getAllCues(video);
+      if (fresh && kept) { cues.length = 0; seen.clear(); } // a line was added or replaced: the whole kept list again
       if (fresh) ingest(fresh);
       buildGroups(cues); // re-group as new cues arrive (streaming sources)
     }, 3000);
@@ -3708,7 +3721,7 @@
       // SAME sync-shifted clock as the render tick: a big +shift means the display
       // requests cues N seconds ahead, so the pump must pre-translate THOSE cues, not
       // the raw-playhead ones — otherwise a shifted line shows up blank/untranslated.
-      const t = playheadMs(lv) + (isLiveStream ? (liveOffsetMs + liveAutoOffsetMs) : 0);
+      const t = playheadMs(lv) + (isLiveStream ? (liveOffsetMs + liveAutoOffsetMs) : 0) + (kept ? kept.offsetMs() : 0);
       for (const tg of settings.targets) {
         // Translate whole SENTENCE GROUPS (one entry each) in a BOUNDED window
         // ahead of the playhead — closed groups only (an open one is still
@@ -3954,7 +3967,13 @@
   // Takes over the overlay like audio mode does; the translated text arrives
   // ready, so no TRANSLATE calls happen here. LIVE_STATE {running:false}
   // hands the overlay back to the normal engine.
-  let liveMode = false, liveIdleT = 0;
+  let liveMode = false, liveIdleT = 0, liveIdleFrom = 0, liveLast = null, livePausedShown = false;
+  // The person paused (not a buffering stall): the content world reads the element, MSE players the page-world clock.
+  function livePausedNow() {
+    const v = liveClockVid || liveVideoEl(adapter && adapter.getVideoEl ? adapter.getVideoEl() : null);
+    const own = v && v.currentTime * 1000 >= 50;
+    return own ? !!v.paused : mainClockMs != null ? !!mainClockPaused : !!(v && v.paused);
+  }
   // Voice-only live: when the engine already runs PERFECT-SYNC subtitles
   // (cueListActive), the live session contributes just the translated VOICE —
   // the engine keeps the screen, its timing, and the karaoke sweep. The
@@ -4001,7 +4020,14 @@
     const words = text.split(" ");
     if (st.from >= words.length) { st.from = 0; st.n = 0; }
     let k = most(words, st.from);                       // how many words fit on the row, from st.from (at least 1)
-    if (st.from + k < words.length && k <= st.n) { st.from += k; k = most(words, st.from); } // the row was already full
+    if (st.from + k < words.length && k <= st.n) { // the row was already full: turn it
+      // At a clause end when there is one in the row's second half, so the next row starts a phrase ("gefällt mir,
+      // kaufe ich …") instead of carrying its last word or two alone (operator, 2026-12-06: the German line read
+      // worse than the Persian). The words after that comma move to the next row; none is skipped.
+      let next = st.from + k;
+      for (let j = st.from + k - 2; j >= st.from + Math.ceil(k / 2) - 1; j--) if (/[,.;:!?\u2026\u060c\u061b\u061f\u3001\u3002]["')\]]?$/.test(words[j])) { next = j + 1; break; }
+      st.from = next; k = most(words, st.from);
+    }
     st.n = k;
     return { from: st.from, to: st.from + k, waiting: st.from + k < words.length };
   }
@@ -4055,18 +4081,21 @@
   function liveSungTick(key) {
     const sg = liveSung[key];
     sg.t = 0;
-    if (!liveMode) return;
+    if (!liveMode || livePausedShown) return; // paused: the highlight waits (liveClockSend starts it again)
     if (sg.to < sg.total) { sg.to++; liveSungPaint(document.querySelector('#copilot-subs .copilot-subs__line[data-cs-key="' + key + '"]'), key); }
     if (sg.to < sg.total) sg.t = setTimeout(() => liveSungTick(key), liveSungPace(sg.total - sg.to));
   }
   async function liveShow(orig, out) {
+    if (liveKept) return; // the engine shows the kept lines; a late word from the live session would flash over them
     const settings = await getSettings();
+    if (liveKept) return;
     await liveEnter();
     const overlay = document.getElementById("copilot-subs");
     if (!overlay) return;
     overlay.classList.add("copilot-live");
     const rows = overlay.querySelectorAll(".copilot-subs__line");
     const ro = rows[0], rt = rows[1];
+    liveLast = { orig, out };
     // Subtitles "Off" means off here too: the voice goes on, nothing is written on the video.
     if (!settings.enabled) { rows.forEach((r) => (r.style.display = "none")); return; }
     let waiting = false; // words that did not fit the row yet
@@ -4074,7 +4103,10 @@
       if (settings.origWanted && orig) { ro.style.display = "block"; ro.dir = isRTL(orig) ? "rtl" : "ltr"; waiting = liveFitLine(ro, "__orig", orig) || waiting; }
       else ro.style.display = "none";
     }
-    if (rt && out) { const shown = fixQ(out, settings.myLang || ""); rt.style.display = "block"; rt.dir = isRTL(shown) ? "rtl" : "ltr"; waiting = liveFitLine(rt, "__live", shown, settings.karaokeHl !== false) || waiting; }
+    if (rt && out) {
+      const shown = fixQ(out, settings.myLang || ""); rt.style.display = "block"; rt.dir = isRTL(shown) ? "rtl" : "ltr";
+      waiting = liveFitLine(rt, "__live", shown, settings.karaokeHl !== false) || waiting;
+    }
     // The big line is anchored at its start; the small one too when it reads the same way (overlay.css, .sv-anchored).
     if (ro && rt) {
       const oOn = ro.style.display !== "none", tOn = rt.style.display !== "none";
@@ -4087,11 +4119,16 @@
     if (waiting) liveFitT = setTimeout(() => { if (liveMode) liveShow(orig, out); }, 1200);
     // A quiet room keeps the last line ~8s, then the overlay clears until the
     // next spoken line — live has no cue end times to honor.
+    // Never while paused: the lines stay to be read; the 8 s start again from play.
     clearTimeout(liveIdleT);
-    liveIdleT = setTimeout(() => {
+    const idle = () => {
+      if (livePausedNow()) { liveIdleT = setTimeout(idle, 1000); liveIdleFrom = 0; return; }
+      if (!liveIdleFrom) { liveIdleFrom = Date.now(); liveIdleT = setTimeout(idle, 8000); return; }
       const o = document.getElementById("copilot-subs");
       if (o && liveMode) o.querySelectorAll(".copilot-subs__line").forEach((r) => (r.style.display = "none"));
-    }, 8000);
+    };
+    liveIdleFrom = Date.now();
+    liveIdleT = setTimeout(idle, 8000);
   }
   // The engine reached PERFECT-SYNC while a live session runs: the cuelist
   // takes the screen back (timed lines, karaoke, cache) and the session
@@ -4106,13 +4143,109 @@
     { const o = document.getElementById("copilot-subs"); if (o) o.classList.remove("copilot-live"); }
     setStatus("Perfect-sync subtitles are back — Live keeps speaking the translation.");
   }
+  // Live's kept voice (shared/livevoice.js) needs the video's own time: the capture page knows only sound.
+  // While a session runs, this tab sends the clock twice a second and on every play, pause, seek and rate
+  // change, stamped with the wall clock both pages share, plus this video's voice nudge (− / +).
+  let liveClockT = 0, liveClockVid = null, liveVoiceShift = 0;
+  const liveClockEvents = ["play", "pause", "seeked", "ratechange", "playing", "waiting"];
+  function liveClockSend() {
+    if (!extAlive()) { liveClockStop(); return; }
+    const v = liveVideoEl(adapter && adapter.getVideoEl ? adapter.getVideoEl() : null);
+    if (v !== liveClockVid) {
+      if (liveClockVid) { for (const e of liveClockEvents) liveClockVid.removeEventListener(e, liveClockSend); liveClockVid.removeEventListener("seeking", liveSeekClear); }
+      liveClockVid = v;
+      if (v) for (const e of liveClockEvents) v.addEventListener(e, liveClockSend);
+      if (v) v.addEventListener("seeking", liveSeekClear);
+    }
+    const own = v && v.currentTime * 1000 >= 50; // MSE players read ~0 here: the page-world clock then (playheadMs)
+    const paused = own ? (v.paused || v.ended || v.readyState < 3) : mainClockMs != null ? mainClockPaused : !v || v.paused;
+    const live = isLiveStream === true || !!(v && v.duration === Infinity);
+    // Paused: the lines stay as they are, colours too (the capture page holds the words still coming; the operator,
+    // 2026-12-06, saw the line change and turn white on pause). The word highlight waits and goes on with play.
+    const userPaused = own ? !!v.paused : mainClockMs != null ? !!mainClockPaused : !!(v && v.paused);
+    if (userPaused !== livePausedShown) {
+      livePausedShown = userPaused;
+      if (!userPaused && liveMode) for (const k of ["__orig", "__live"]) if (!liveSung[k].t && liveSung[k].to < liveSung[k].total) liveSung[k].t = setTimeout(() => liveSungTick(k), liveSungPace(liveSung[k].total - liveSung[k].to));
+    }
+    chrome.runtime.sendMessage({ type: "LIVE_CLOCK", vid: !!v, base: clipBaseId(), live, videoMs: Math.round(playheadMs(v)), rate: (v && v.playbackRate) || 1, paused: !!paused, wall: performance.timeOrigin + performance.now(), shift: liveVoiceShift }).catch(() => {});
+  }
+  // A jump: the lines on screen belong to the old spot. Clear them now; the capture page drops the old spot's
+  // words still coming (offscreen-live.js kvSeeked) and the new spot's, or its kept line, fill in.
+  function liveSeekClear() {
+    if (!liveMode || liveKept) return; // kept lines: the engine follows the seek itself
+    liveLast = null;
+    clearTimeout(liveFitT);
+    for (const k of ["__orig", "__live"]) { liveFit[k].src = ""; liveFit[k].from = 0; liveFit[k].n = 0; clearTimeout(liveSung[k].t); liveSung[k].t = 0; liveSung[k].to = 0; liveSung[k].total = 0; }
+    const o = document.getElementById("copilot-subs");
+    if (o) o.querySelectorAll(".copilot-subs__line").forEach((r) => { r.style.display = "none"; setLineText(r, ""); });
+  }
+  function liveClockStart() {
+    if (liveClockT) return;
+    getSettings().then((s) => { liveVoiceShift = +s.liveVoiceShift || 0; }).catch(() => {});
+    liveClockSend();
+    liveClockT = setInterval(liveClockSend, 500);
+  }
+  function liveClockStop() {
+    clearInterval(liveClockT); liveClockT = 0;
+    if (liveClockVid) for (const e of liveClockEvents) liveClockVid.removeEventListener(e, liveClockSend);
+    liveClockVid = null;
+  }
   function liveEnd() {
     if (!liveMode) return;
+    liveKept = null;
     liveMode = false;
     clearTimeout(liveIdleT); clearTimeout(liveFitT);
     { const o = document.getElementById("copilot-subs"); if (o) o.classList.remove("copilot-live"); }
     currentRunKey = null;
     schedule(); // normal engine takes the overlay back
+  }
+
+  // ── Live's kept lines through the subtitle engine ──
+  // Where Live's voice was kept (a part heard once), the capture page sends the kept lines as timed cues
+  // (offscreen-live.js kvSendKept, shared/livevoice.js cuesOf) and the same engine every subtitle file uses
+  // shows them: the video's time, pause, seek, style, karaoke, Learn. The voice nudge (− / +) moves the text
+  // with the voice. Leaving the kept part hands the screen back to the growing line of the first viewing.
+  let liveKept = null, liveKeptGen = 0;
+  async function liveKeptStart(msg) {
+    const gen = ++liveKeptGen;
+    const settings = await getSettings();
+    if (gen !== liveKeptGen || !liveMode || !liveOwnsText || liveVoiceOnly) return;
+    const video = liveVideoEl(adapter && adapter.getVideoEl ? adapter.getVideoEl() : null);
+    if (!video) return;
+    liveKept = { target: String(msg.target || ""), cues: msg.cues, rev: 1, taken: 1 };
+    clearTimeout(liveIdleT); clearTimeout(liveFitT);
+    liveLast = null;
+    for (const k of ["__orig", "__live"]) { liveFit[k].src = ""; liveFit[k].from = 0; liveFit[k].n = 0; clearTimeout(liveSung[k].t); liveSung[k].t = 0; liveSung[k].to = 0; liveSung[k].total = 0; }
+    const ks = liveKept;
+    // The person's line choices for Live (origWanted), Live's language as the one translated line, and no story
+    // board: it would open and close at every edge of a kept part and resize the player each time.
+    const s2 = { ...settings, showOriginal: settings.origWanted !== false, targets: ks.target ? [ks.target] : [], trOffVideo: false, storyBoard: false };
+    await runCueListMode(s2, video, ks.cues, undefined, { kept: {
+      target: ks.target,
+      offsetMs: () => -Math.round(Math.max(-3, Math.min(3, +liveVoiceShift || 0)) * 1000), // + = the voice later, so the line later too (clamped like the voice, livevoice.js clampShift)
+      fresh: () => { if (liveKept !== ks || ks.taken === ks.rev) return null; ks.taken = ks.rev; return ks.cues; },
+    } });
+    if (liveKept !== ks) return; // left the kept part while the engine was being built: liveKeptStop ran first
+    const o = document.getElementById("copilot-subs");
+    if (o) o.classList.remove("copilot-live");
+  }
+  function liveKeptStop() {
+    liveKeptGen++;
+    if (!liveKept) return;
+    liveKept = null;
+    teardown();
+    liveMode = false; // liveEnter builds the growing line's two rows again
+    liveEnter();
+  }
+  function onLiveKept(msg) {
+    if (!liveMode || liveVoiceOnly || !liveOwnsText) return;
+    if (!msg.covered || !msg.cues || !msg.cues.length) { liveKeptStop(); return; }
+    if (liveKept && liveKept.target === String(msg.target || "")) { // the engine picks a changed list up (kept.fresh); the 10 s repeat changes nothing
+      if (JSON.stringify(msg.cues) !== JSON.stringify(liveKept.cues)) { liveKept.cues = msg.cues; liveKept.rev++; }
+      return;
+    }
+    if (liveKept) liveKeptStop();
+    liveKeptStart(msg);
   }
 
   // ─── orchestration ───────────────────────────────────────────────────────────
@@ -4257,7 +4390,7 @@
   // Appearance keys (position, drag coords, text size, style preset/tweaks) and
   // the sync nudge apply LIVE — re-style in place, no flicker. Anything else
   // (languages, key, enabled…) restarts the engine.
-  const LIVE_KEYS = ["syncOffset", "bigLine", "position", "linePositions", "size", "stylePreset", "styleCustom", "karaokeStyle", "dubEnabled", "dubVoice", "dubGeminiVoice", "ttsProvider", "dubMultiVoice", "dubDuckLevel", "dubPace", "debugHud", "tipsAhead", "tmdbKey"];
+  const LIVE_KEYS = ["syncOffset", "liveVoiceShift", "bigLine", "position", "linePositions", "size", "stylePreset", "styleCustom", "karaokeStyle", "dubEnabled", "dubVoice", "dubGeminiVoice", "ttsProvider", "dubMultiVoice", "dubDuckLevel", "dubPace", "debugHud", "tipsAhead", "tmdbKey"];
   chrome.storage.onChanged.addListener((changes, area) => {
     if (area !== "local") return;
     const keys = Object.keys(changes);
@@ -4269,12 +4402,17 @@
       getSettings().then((s) => {
         const next = Math.round((s.syncOffset || 0) * 1000);
         if (next !== liveOffsetMs) { liveOffsetMs = next; liveOffsetChangedAt = performance.now(); }
+        const sh = +s.liveVoiceShift || 0;
+        if (sh !== liveVoiceShift) { liveVoiceShift = sh; if (liveClockT) liveClockSend(); }
         if (document.getElementById("copilot-subs")) applyAppearance(s);
       }).catch(() => {});
     }
     // Restart for anything that changes WHICH cues/lines we show. Global non-live keys
     // (languages, key, enabled, …) always restart.
-    if (keys.some((k) => k !== "clipOverrides" && !LIVE_KEYS.includes(k))) schedule();
+    if (keys.some((k) => k !== "clipOverrides" && !LIVE_KEYS.includes(k))) {
+      schedule();
+      if (liveKept) liveKeptStart({ target: liveKept.target, cues: liveKept.cues }); // start() leaves Live's screen alone: rebuild the kept lines with the new choices
+    }
     // A per-clip override restarts ONLY if THIS clip's languages/show-original changed
     // (position/size/sync/layout are applied live above, not via restart).
     if (overChanged) {
@@ -4312,6 +4450,7 @@
       "intercepted:  " + (interceptedCues ? interceptedCues.length + " cues " + (interceptedClipId === currentClipId() ? "(clip ok)" : "(CLIP MISMATCH)") : "none held"),
       "starts: " + dbgSub.starts + (dbgSub.hold ? "  " + dbgSub.hold : "") + "  getAllCues: " + (dbgSub.inter || "—"),
       "last start:   " + (dbgSub.adopt || "—"),
+      liveMode ? "live: " + (liveOwnsText ? (liveKept ? "kept voice; its lines on the video's time (" + liveKept.cues.length + " cues)" : "the voice's words are the line") + "; translations held back: " + (dbgSub.liveHeld || 0) : "voice over the timed subtitles") : null,
       dbgSub.stale ? "superseded:   " + dbgSub.stale : null,
     ].filter(Boolean).join("\n");
   }, 1000);
@@ -4354,6 +4493,7 @@
     else if (msg.type === "AUDIO_STOP") stopAudio();
     else if (msg.type === "AUDIO_ERROR") setStatus("Audio: " + msg.error, true);
     else if (msg.type === "LIVE_LINE") { if (!liveVoiceOnly) liveShow(msg.original, msg.translated); }
+    else if (msg.type === "LIVE_KEPT") onLiveKept(msg);
     else if (msg.type === "LIVE_STATE") {
       if (msg.running) {
         // Perfect-sync already on stage → keep it (text + karaoke) and let the
@@ -4367,7 +4507,8 @@
         else if (!liveVoiceOnly) liveEnter(); // take the stage immediately — silence the scrape engine
       }
       if (msg.error) setStatus("Live: " + msg.error, true);
-      if (!msg.running) { liveVoiceOnly = false; liveEnd(); }
+      if (msg.running) liveClockStart();
+      if (!msg.running) { liveVoiceOnly = false; liveClockStop(); liveEnd(); }
     }
   });
 

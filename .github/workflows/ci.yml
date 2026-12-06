@@ -1,0 +1,57 @@
+name: CI
+
+# Every push to dev or main and every pull request: the unit tests, all four packages, and the proof that
+# the build is reproducible (two builds of the same source give the same zip, byte for byte) and that
+# tools/verify/verify.mjs accepts the store package it is meant to accept. A push to dev also leaves test
+# packages on the run ("dev <commit>" in the popup's version): for trying a change, never a release.
+
+on:
+  push:
+    branches: [dev, main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Unit tests
+        run: node --test tools/tests/*.test.mjs
+      - name: Build the four packages
+        run: |
+          bash build.sh
+          bash build.sh --store
+          bash build.sh --firefox
+          bash build.sh --store --firefox
+      - name: Reproducible (a second build of the same source is byte-identical)
+        run: |
+          V=$(python3 -c 'import json;print(json.load(open("manifest.json"))["version"])')
+          sha256sum subvibe-*.zip
+          # The second build writes outside the checkout, so nothing new lands in the folder it packs.
+          A="$RUNNER_TEMP/again"; mkdir "$A"
+          SUBVIBE_OUT_DIR="$A" bash build.sh --store >/dev/null && SUBVIBE_OUT_DIR="$A" bash build.sh >/dev/null
+          cmp subvibe-store-v$V.zip "$A/subvibe-store-v$V.zip"
+          cmp subvibe-v$V.zip "$A/subvibe-v$V.zip"
+      - name: The verifier accepts the store package, unpacked as Chrome installs it
+        run: |
+          V=$(python3 -c 'import json;print(json.load(open("manifest.json"))["version"])')
+          U="$RUNNER_TEMP/unpacked"; mkdir "$U" && unzip -q subvibe-store-v$V.zip -d "$U"
+          node tools/verify/verify.mjs --dir "$U" --ref subvibe-store-v$V.zip
+      - name: Test packages of this commit (not a release)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/dev'
+        run: |
+          mkdir -p "$RUNNER_TEMP/devpkg"
+          SUBVIBE_OUT_DIR="$RUNNER_TEMP/devpkg" bash build.sh --dev
+          SUBVIBE_OUT_DIR="$RUNNER_TEMP/devpkg" bash build.sh --store --dev
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'push' && github.ref == 'refs/heads/dev'
+        with:
+          name: subvibe-dev-${{ github.sha }}
+          path: ${{ runner.temp }}/devpkg/*.zip
+          retention-days: 14
