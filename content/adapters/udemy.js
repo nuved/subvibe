@@ -36,7 +36,7 @@
     matches() {
       // Course lecture player: /course/<slug>/learn/lecture/<id>. Also covers the
       // course-taking shell (/learn/) so SPA navigation between lectures keeps us on.
-      return location.hostname.endsWith("udemy.com") && /\/learn(\/|$)/.test(location.pathname);
+      return /(^|\.)udemy\.com$/.test(location.hostname) && /\/learn(\/|$)/.test(location.pathname);
     },
 
     getVideoId() {
