@@ -105,10 +105,16 @@ Open source: every file of this extension can be checked against the public
 code on GitHub (nuved/subvibe) with one command, so you know you run exactly
 what is published there.
 
-Made with care by an independent developer. Version numbers honor the maker's
-father — that's why they start at 1330.
+Made with care by an independent developer.
 
 ---
+
+## Rejected wording (keep it out of the description)
+
+2026-12-06, 1330.6 rejected as "Keyword Spam" (reference Yellow Argon), quoting the line
+"Version numbers honor the maker's father — that's why they start at 1330." The store counts text
+that doesn't describe what the extension does as irrelevant keywords. The tribute stays in the
+README and the popup's version line, never in the store description.
 
 ## Screenshots (dashboard order — store max 5)
 
