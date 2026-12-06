@@ -17,6 +17,7 @@
       sendMessage: (msg, cb) => {
         sent.push(msg);
         let resp = { ok: true };
+        if (msg && msg.type === "KEY_STATUS") resp = { gemini: !!store.geminiKey, openai: !!store.apiKey, anthropic: !!store.anthropicKey }; // the worker answers yes/no, never the key
         if (msg && msg.type === "TRANSLATE") resp = { lines: (msg.cues || []).map((s) => "EN·" + s) };
         else if (msg && msg.type === "CACHE_GET") resp = { track: null };
         const p = new Promise((res) => setTimeout(() => res(resp), 20));

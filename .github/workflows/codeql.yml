@@ -1,0 +1,42 @@
+name: CodeQL
+
+# GitHub's code scanner over the shipped JavaScript (the extension and the community-tips Worker) and
+# over these workflow files, with the security-extended queries: DOM injection, unchecked messages,
+# unsafe URLs, leaking data, workflow injection. Findings land under Security → Code scanning, and a
+# pull request shows the new ones on its own diff. Weekly too, because the queries get new rules.
+
+on:
+  push:
+    branches: [dev, main]
+  pull_request:
+  schedule:
+    - cron: "17 4 * * 1"
+
+permissions:
+  contents: read
+
+jobs:
+  analyze:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+    strategy:
+      fail-fast: false
+      matrix:
+        language: [javascript-typescript, actions]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: github/codeql-action/init@v3
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: none
+          queries: security-extended
+          config: |
+            paths-ignore:
+              - build
+              - docs
+              - tools
+      - uses: github/codeql-action/analyze@v3
+        with:
+          category: /language:${{ matrix.language }}

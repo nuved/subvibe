@@ -1,0 +1,13 @@
+# SubVibe ships no npm packages (no package.json: the extension is plain JS, nothing bundled), so the
+# only third-party code that runs for this repo is the GitHub Actions in .github/workflows. Dependabot
+# opens a pull request when one of them has a new version, against dev.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    target-branch: dev
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ["*"]
