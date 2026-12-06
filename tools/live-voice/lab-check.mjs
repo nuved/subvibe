@@ -1,0 +1,79 @@
+// Lab check for Live's kept voice (offscreen-live.js kv*, shared/livevoice.js), about 20 s: loads the extension in
+// playwright's own Chromium (never the operator's browser), opens the capture page as a tab, puts two sentences
+// through the real encode → store path, plays a fake video clock at them, and reads when each sentence was started
+// against the video time. No Google call: connectLive is replaced by a counter.
+// usage: node tools/live-voice/lab-check.mjs <node_modules with playwright> [extension folder]
+import { createRequire } from "node:module";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const [pwDir, extArg] = process.argv.slice(2);
+if (!pwDir) { console.error("usage: node tools/live-voice/lab-check.mjs <node_modules with playwright> [extension folder]"); process.exit(2); }
+const ext = path.resolve(extArg || path.join(path.dirname(fileURLToPath(import.meta.url)), "..", ".."));
+const req = createRequire(path.resolve(pwDir) + "/");
+let chromium; try { ({ chromium } = req("playwright")); } catch { ({ chromium } = req("playwright-core")); }
+
+const prof = fs.mkdtempSync(path.join(os.tmpdir(), "sv-livevoice-"));
+const ctx = await chromium.launchPersistentContext(prof, { channel: "chromium", headless: true, args: ["--disable-extensions-except=" + ext, "--load-extension=" + ext, "--autoplay-policy=no-user-gesture-required"] });
+let failed = 0;
+const check = (name, ok, detail) => { if (!ok) failed++; console.log((ok ? "PASS " : "FAIL ") + name + (detail ? "  (" + detail + ")" : "")); };
+try {
+  const sw = ctx.serviceWorkers()[0] || await ctx.waitForEvent("serviceworker", { timeout: 15000 });
+  const page = await ctx.newPage();
+  const errs = []; page.on("pageerror", (e) => errs.push(String(e)));
+  await page.goto("chrome-extension://" + new URL(sw.url()).host + "/offscreen.html");
+  await page.waitForTimeout(500);
+  const r = await page.evaluate(async () => {
+    const sleep = (ms) => new Promise((res) => setTimeout(res, ms));
+    const base = "youtube:/watch?v=LABCHECK", out = { starts: [], connects: 0 };
+    // eslint-disable-next-line no-global-assign
+    connectLive = () => { out.connects++; };
+    lvRunning = true; lvCfg = { targetCode: "fa", passVol: 0, tab: true };
+    kvBegin();
+    out.codec = await __svLiveVoice.seed(base, "fa", 10000, 1.0, 440);
+    await __svLiveVoice.seed(base, "fa", 12000, 0.8, 660);
+    await __svLiveVoice.seedRange(base, "fa", 0, 20000);
+    const orig = AudioBufferSourceNode.prototype.start;
+    let clock = null;
+    AudioBufferSourceNode.prototype.start = function (when, off) {
+      const w = wallNow() + Math.max(0, when - this.context.currentTime) * 1000; // the wall time it will sound
+      out.starts.push({ dur: Math.round(this.buffer.duration * 1000), off: Math.round((off || 0) * 1000), v: Math.round(clock.v0 + (w - clock.w0) * 1) });
+      return orig.apply(this, arguments);
+    };
+    // A video playing from v0 at rate 1; the tab's clock every 250 ms.
+    async function play(v0, ms, shift) {
+      clock = { v0, w0: wallNow() };
+      for (let t = 0; t <= ms; t += 250) {
+        kvClock({ base, live: false, videoMs: v0 + (wallNow() - clock.w0), rate: 1, paused: false, wall: wallNow(), shift: shift || 0 });
+        await sleep(250);
+      }
+    }
+    await play(8000, 5500);              // through both sentences
+    out.a = { starts: out.starts.splice(0), connects: out.connects, covered: kv.covered };
+    await play(10600, 900);              // seek into the first sentence: it starts 600 ms in
+    out.b = { starts: out.starts.splice(0) };
+    await play(9000, 2200, 0.5);         // the nudge: half a second later
+    out.c = { starts: out.starts.splice(0) };
+    await play(30000, 1000);             // a part never heard: Google again
+    out.d = { connects: out.connects, covered: kv.covered };
+    kvEnd();
+    await chrome.runtime.sendMessage({ type: "AUDIO_DELETE", prefix: base + ":live:" });
+    return out;
+  });
+  const near = (a, b, tol) => Math.abs(a - b) <= tol;
+  check("encoded as Opus through WebCodecs", r.codec === "opus", r.codec);
+  check("covered part: no connection to Google", r.a.connects === 0 && r.a.covered === true, "connects " + r.a.connects);
+  check("sentence 1 starts on the picture at 10.0 s", r.a.starts[0] && near(r.a.starts[0].v, 10000, 60), JSON.stringify(r.a.starts[0]));
+  check("sentence 2 starts on the picture at 12.0 s", r.a.starts[1] && near(r.a.starts[1].v, 12000, 60), JSON.stringify(r.a.starts[1]));
+  check("decoded length matches (1.0 s, 0.8 s)", r.a.starts[0] && near(r.a.starts[0].dur, 1000, 40) && r.a.starts[1] && near(r.a.starts[1].dur, 800, 40));
+  check("after a seek into it, sentence 1 resumes 600 ms in", r.b.starts[0] && near(r.b.starts[0].off, 600, 60), JSON.stringify(r.b.starts[0]));
+  check("nudge +0.5 s starts sentence 1 at 10.5 s", r.c.starts[0] && near(r.c.starts[0].v, 10500, 60), JSON.stringify(r.c.starts[0]));
+  check("leaving the kept part opens the connection again", r.d.connects >= 1 && r.d.covered === false, "connects " + r.d.connects);
+  check("no page errors", !errs.length, errs.join(" | "));
+} finally {
+  await ctx.close();
+  fs.rmSync(prof, { recursive: true, force: true });
+}
+process.exit(failed ? 1 : 0);
