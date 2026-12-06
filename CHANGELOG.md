@@ -16,6 +16,10 @@ Each release's full notes are in [docs/releases/](docs/releases/) and on the
 - Verifiable releases: reproducible zips, per-file SHA-256 lists, GitHub build attestation, and
   `tools/verify/verify.mjs` to check the store's package (or your install) against the release.
 - CI runs the tests, builds all four packages and checks the build is reproducible on every push.
+- CodeQL and SubVibe's own safety tests check every change; content scripts no longer read the AI
+  keys (the worker answers yes or no).
+- Fixed: Chinese, Japanese, Korean, Hindi and Thai subtitle lines were laid out right to left.
+- The README is short again; the details moved to docs/ (install, full edition, verify, development).
 
 ## 1330.5.0 (2026-12-04)
 
