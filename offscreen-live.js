@@ -507,7 +507,10 @@ function displayPage(s, cap) {
 
 function sendLiveText(final) {
   if (final) kvLineDone();
-  const orig = displayPage(lvTurn.orig, 90), out = displayPage(lvTurn.out, 90);
+  // The spoken line goes whole (up to a long page): the video's row pages it by its own width at clause ends
+  // (content/common.js liveFitStep). Cut here at 90 characters too, two pagers left a word or two alone on a
+  // row ("mir") and started the next mid-phrase, seen on the operator's German video 2026-12-06.
+  const orig = displayPage(lvTurn.orig, 400), out = displayPage(lvTurn.out, 90);
   // While the kept voice plays, its own line is on screen (kvShowLine). The live session's last words from before
   // the rewind would alternate with it, a line flashing between two texts.
   if (kv && kv.covered) { if (final) lvTurn = { orig: "", out: "" }; return; }

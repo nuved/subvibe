@@ -4007,7 +4007,14 @@
     const words = text.split(" ");
     if (st.from >= words.length) { st.from = 0; st.n = 0; }
     let k = most(words, st.from);                       // how many words fit on the row, from st.from (at least 1)
-    if (st.from + k < words.length && k <= st.n) { st.from += k; k = most(words, st.from); } // the row was already full
+    if (st.from + k < words.length && k <= st.n) { // the row was already full: turn it
+      // At a clause end when there is one in the row's second half, so the next row starts a phrase ("gefällt mir,
+      // kaufe ich …") instead of carrying its last word or two alone (operator, 2026-12-06: the German line read
+      // worse than the Persian). The words after that comma move to the next row; none is skipped.
+      let next = st.from + k;
+      for (let j = st.from + k - 2; j >= st.from + Math.ceil(k / 2) - 1; j--) if (/[,.;:!?\u2026\u060c\u061b\u061f\u3001\u3002]["')\]]?$/.test(words[j])) { next = j + 1; break; }
+      st.from = next; k = most(words, st.from);
+    }
     st.n = k;
     return { from: st.from, to: st.from + k, waiting: st.from + k < words.length };
   }
