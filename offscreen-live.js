@@ -24,6 +24,22 @@ let lvSeekMuteUntil = 0;
 // contexts (the voice, and the original held back by the DelayNode) are suspended and the words held, and play
 // picks them up where they stopped.
 let lvVidPaused = false, lvHeldText = null;
+// What the tab's clock last said, apart from the hold itself: the hold follows the clock's CHANGES, so a hold
+// let go by lvTabSound stays let go until the video really pauses again.
+let lvClockPaused = false, lvLoudMs = 0;
+function lvClockSays(paused) {
+  if (paused === lvClockPaused) return;
+  lvClockPaused = paused;
+  lvHoldForPause(paused);
+}
+// While Live runs the tab's own sound is captured and reaches the speaker only through this page, so a hold that
+// is wrong is a silent tab. The tab's sound is the proof: a paused video makes none, and a second of it while we
+// hold means the clock is wrong or no longer coming (another player on the page, a tab that stopped reporting).
+function lvTabSound(f32) {
+  let e = 0; for (let i = 0; i < f32.length; i += 4) e += f32[i] * f32[i];
+  lvLoudMs = Math.sqrt(e / Math.max(1, f32.length / 4)) > 0.02 ? lvLoudMs + f32.length / 16 : 0;
+  if (lvVidPaused && lvLoudMs >= 1000) lvHoldForPause(false);
+}
 function lvHoldForPause(paused) {
   if (paused === lvVidPaused) return;
   lvVidPaused = paused;
@@ -385,6 +401,7 @@ function startLivePipe() {
   mute.gain.value = 0;
   // One block of 16 kHz float samples → PCM16 → the socket.
   const sendPcm = (f32) => {
+    lvTabSound(f32);
     if (kv && kv.covered) return; // the kept voice is playing: nothing goes to Google
     if (!lvWs || lvWs.readyState !== WebSocket.OPEN) return;
     const i16 = new Int16Array(f32.length);
@@ -572,7 +589,7 @@ function liveStop(reason) {
   try { lvCtxOut && lvCtxOut.close(); } catch {}
   try { lvCtxPass && lvCtxPass.close(); } catch {}
   try { lvWs && lvWs.close(); } catch {}
-  lvVidPaused = false; lvHeldText = null;
+  lvVidPaused = false; lvHeldText = null; lvClockPaused = false; lvLoudMs = 0;
   lvCtxIn = lvSrc = lvProc = lvCtxOut = lvCtxPass = lvWs = lvDelay = lvLiveGain = lvPassGain = null;
   if (lvStream) { lvStream.getTracks().forEach((t) => t.stop()); lvStream = null; }
   if (wasRunning || reason === "stopped") lvState(false, reason === "idle" ? "Auto-stopped — 5 min with no audio to translate. Press Start to resume." : null);
@@ -625,6 +642,7 @@ function kvClock(m) {
   if (m.live) {
     // A live stream has no timeline to keep a voice on: today's Live.
     kv.off = true; kv.covered = false; kvStopAll(); applyLiveSync();
+    lvClockSays(false); // no clock is read from here on: nothing may stay held
     if (!lvWs) connectLive();
     return;
   }
@@ -637,7 +655,7 @@ function kvClock(m) {
   const wall = Math.abs(wallNow() - +m.wall) > 250 ? wallNow() - 5 : +m.wall;
   const s = LV.ingest(kv.hist, { wall, videoMs: +m.videoMs, rate: +m.rate || 1, paused: !!m.paused, base: kv.base, rec: kv.rec }, wallNow());
   if (s.epoch !== kv.epoch && kv.epoch >= 0) kvSeeked(); // not the first clock of the session
-  if (m.vid !== false) lvHoldForPause(!!s.paused); // no video found on the page: never hold the voice for it
+  lvClockSays(m.vid !== false && !!s.paused); // no video found on the page: never hold the voice for it, and let go of a hold
   if (s.epoch !== kv.epoch || s.paused !== kv.paused) { kv.epoch = s.epoch; kv.paused = s.paused; kvStopAll(); }
   for (const p of kv.playing.values()) { try { p.src.playbackRate.value = s.rate; } catch {} }
   kvDecide();
@@ -681,7 +699,7 @@ function kvDecide() {
   if (!k || k.off || !lvRunning || !k.loaded || !k.hist.length) return;
   const now = wallNow(), s = LV.sampleAt(k.hist, now), t = LV.videoAt(k.hist, now);
   if (!s || t == null) return;
-  const ranges = LV.allRanges(k.ranges);
+  const ranges = LV.backed(LV.allRanges(k.ranges), k.items); // heard AND a voice kept near: see backed()
   const cov = LV.covered(ranges, t);
   if (cov !== k.covered) {
     k.covered = cov; k.coveredSince = cov ? Date.now() : 0;
@@ -852,11 +870,24 @@ function kvResolveLines(k) {
   });
 }
 
+// A sentence that was spoken and can't be kept: its part of the video is taken out of the heard ranges, so a
+// replay asks Google again and does not play silence under the kept line. The part: from where the video was
+// one lag (and a margin) before its first voice, to where it was at its last.
+function kvLost(u, k) {
+  if (kv !== k || !k.hist.length) return;
+  const last = u.pieces[u.pieces.length - 1];
+  let a = LV.videoAt(k.hist, u.firstWall - Math.max(lvLagMs || 0, 1500) - 1500);
+  const b = LV.videoAt(k.hist, last.wall);
+  if (a == null) a = k.hist[0].videoMs;
+  if (b == null || !(b > a) || b - a > 60000) return; // a seek in between: no part to name
+  if (LV.punch(k.ranges, a, b)) k.rangesDirty = true;
+}
+
 async function kvStore(u, k) {
   const p = LV.place(u, { onsets: k.onsets, lagMs: lvLagMs, hist: k.hist, prev: k.prev });
   const last = u.pieces[u.pieces.length - 1];
   k.prev = p ? { cut: u.cut, endWall: last.wall, v: p.v, ms: u.ms, base: p.base } : null;
-  if (!p || !p.base || u.ms < 250) return; // a sentence we can't place is played, not kept
+  if (!p || !p.base || u.ms < 250) { if (u.ms >= 250) kvLost(u, k); return; } // a sentence we can't place is played, not kept
   k.placed.push({ firstWall: u.firstWall, v: p.v, ms: u.ms, base: p.base });
   while (k.placed.length && k.placed[0].firstWall < wallNow() - 60000) k.placed.shift();
   const n = u.pieces.reduce((a, x) => a + x.f.length, 0), f32 = new Float32Array(n);
@@ -864,7 +895,7 @@ async function kvStore(u, k) {
   const target = k.target;
   const key = LV.keyOf(p.base, target, p.v);
   let enc;
-  try { enc = await kvEncode(f32); } catch (e) { console.warn("[SubVibe live] encode", e && e.message); return; }
+  try { enc = await kvEncode(f32); } catch (e) { console.warn("[SubVibe live] encode", e && e.message); kvLost(u, k); return; }
   const val = { ...enc, ms: Math.round(n / 24), v: p.v, how: p.how, text: String(u.text || "").slice(0, 400), createdAt: new Date().toISOString() };
   const sameVideo = k.base === p.base;
   const drops = sameVideo ? LV.replaced(k.items, p.v, val.ms).map((it) => it.key).filter((x) => x !== key) : [];

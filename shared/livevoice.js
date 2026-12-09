@@ -130,6 +130,39 @@
     return true;
   }
   const allRanges = (state) => mergeRanges(state.done.concat(state.open ? [state.open] : []));
+  // The heard ranges that have a kept voice near. A range says "the session was open while this played"; a sentence
+  // is kept only when it could be placed on the video. A part heard with nothing kept (music under the speech
+  // leaves no onset to place by, or the voice never came) was replayed as silence, every time, because a covered
+  // part is not sent to Google again (operator, 2026-12-09: "kept voice" on the panel and no sound). Such a part
+  // is not covered: Google speaks it again.
+  const BACK_MS = 6000;
+  function backed(ranges, items, padMs) {
+    const pad = padMs != null ? padMs : BACK_MS;
+    const near = mergeRanges((items || []).map((it) => ({ from: it.v - pad, to: it.v + (it.ms || 0) + pad })));
+    const out = [];
+    for (const r of ranges) for (const n of near) { const from = Math.max(r.from, n.from), to = Math.min(r.to, n.to); if (to > from) out.push({ from, to }); }
+    return out;
+  }
+  // Takes [from, to] out of the heard ranges: a sentence spoken there could not be kept. True when something changed.
+  function punch(state, from, to) {
+    if (!(to > from)) return false;
+    let changed = false;
+    const done = [];
+    for (const r of state.done) {
+      if (r.to <= from || r.from >= to) { done.push(r); continue; }
+      changed = true;
+      if (r.from < from) done.push({ from: r.from, to: from });
+      if (r.to > to) done.push({ from: to, to: r.to });
+    }
+    state.done = done;
+    const o = state.open;
+    if (o && o.to > from && o.from < to) {
+      changed = true;
+      if (o.from < from) state.done = mergeRanges(state.done.concat({ from: o.from, to: from }));
+      o.from = Math.max(o.from, to); o.to = Math.max(o.to, o.from);
+    }
+    return changed;
+  }
   function covered(ranges, t) {
     for (const r of ranges) if (t >= r.from && t < r.to - COVER_EDGE_MS) return true;
     return false;
@@ -293,5 +326,5 @@
   // A new line replaces kept lines it overlaps (the same speech heard again).
   const mergeLines = (lines, l) => lines.filter((x) => x.end <= l.v || x.v >= l.end).concat(l).sort((a, b) => a.v - b.v);
 
-  g.SV_LIVEVOICE = { pages, cutAt, cuesOf, spanOf, pieceCut, mergeLines, SEEK_JUMP_MS, GAP_MS, COVER_EDGE_MS, SHIFT_MAX_S, predict, ingest, sampleAt, videoAt, cutter, pair, place, mergeRanges, growRange, allRanges, covered, inRanges, due, clampShift, prefix, keyOf, vOfKey, replaced };
+  g.SV_LIVEVOICE = { pages, cutAt, cuesOf, spanOf, pieceCut, mergeLines, SEEK_JUMP_MS, GAP_MS, COVER_EDGE_MS, SHIFT_MAX_S, predict, ingest, sampleAt, videoAt, cutter, pair, place, mergeRanges, growRange, allRanges, backed, punch, covered, inRanges, due, clampShift, prefix, keyOf, vOfKey, replaced };
 })(globalThis);
