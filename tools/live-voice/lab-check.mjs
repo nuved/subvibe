@@ -79,6 +79,16 @@ try {
     kvClock({ base, live: false, vid: true, videoMs: vNow, rate: 1, paused: false, wall: wallNow(), shift: 0 });
     await sleep(200);
     out.e.ctxPlay = lvCtxOut.state; out.e.sentAfter = out.texts.slice(n0).map((t) => t.text);
+    // A pause of 5 s: Google goes on sending chunks, 1 s of voice (the end of what it heard) and then silence.
+    // After play the voice may be at most that 1 s behind, not the length of the pause.
+    { const pcm = (ms, amp) => { const i16 = new Int16Array(24 * ms); for (let i = 0; i < i16.length; i++) i16[i] = Math.sin(i / 8) * amp; let b = ""; const u = new Uint8Array(i16.buffer); for (let i = 0; i < u.length; i++) b += String.fromCharCode(u[i]); return btoa(b); };
+      lvSeekMuteUntil = 0;
+      kvClock({ base, live: false, vid: true, videoMs: vNow, rate: 1, paused: true, wall: wallNow(), shift: 0 }); await sleep(100);
+      for (let i = 0; i < 50; i++) { scheduleLiveAudio(pcm(100, i < 10 ? 9000 : 0), "audio/pcm;rate=24000"); await sleep(100); }
+      kvClock({ base, live: false, vid: true, videoMs: vNow, rate: 1, paused: false, wall: wallNow(), shift: 0 }); await sleep(100);
+      out.e.backlogAfterPause = Math.round((lvCursor - lvCtxOut.currentTime) * 1000);
+      await sleep(1200); for (let i = 0; i < 5; i++) { scheduleLiveAudio(pcm(100, 0), "audio/pcm;rate=24000"); await sleep(100); }
+      out.e.backlogLater = Math.round((lvCursor - lvCtxOut.currentTime) * 1000); }
     // A long turn that never ends (a talk): voice in sentences, words growing, no turnComplete; then a jump back.
     // Its words must be kept (in pieces, and the rest at the jump) so the rewind has lines to show.
     kvClock({ base, live: false, vid: true, videoMs: 50000, rate: 1, paused: false, wall: wallNow(), shift: 0 });
@@ -177,6 +187,7 @@ try {
   check("two kept sentences that overlap play one after the other, not at once", r.i.n === 2 && r.i.gapMs >= 0 && r.i.gapMs < 150, JSON.stringify(r.i));
   { const L2 = r.j.lines, gaps = L2.slice(1).map((l, i) => l[0] - L2[i][1]), from = L2.length ? L2[0][0] : 0, to = L2.length ? L2[L2.length - 1][1] : 0;
     check("continuous speech: every piece of the words is a kept line, back to back over the kept voice", L2.length >= 3 && gaps.every((g) => g >= 0 && g < 600) && to - from > 14000, JSON.stringify(r.j)); }
+  check("a 5 s pause leaves the voice at most its own last second behind, and it catches up", r.e.backlogAfterPause > 500 && r.e.backlogAfterPause < 1300 && r.e.backlogLater < 250, "ms behind after play " + r.e.backlogAfterPause + ", 1.7 s later " + r.e.backlogLater);
   check("no page errors", !errs.length, errs.join(" | "));
 } finally {
   await ctx.close();
