@@ -135,7 +135,9 @@
   // leaves no onset to place by, or the voice never came) was replayed as silence, every time, because a covered
   // part is not sent to Google again (operator, 2026-12-09: "kept voice" on the panel and no sound). Such a part
   // is not covered: Google speaks it again.
-  const BACK_MS = 6000;
+  // 2 s each side: sentences up to 4 s apart count as one stretch (a speaker's pause); a longer hole between two
+  // kept sentences is a sentence that was not kept (seen 2026-12-09: 15 s kept, 6 s of nothing, the next kept).
+  const BACK_MS = 2000;
   function backed(ranges, items, padMs) {
     const pad = padMs != null ? padMs : BACK_MS;
     const near = mergeRanges((items || []).map((it) => ({ from: it.v - pad, to: it.v + (it.ms || 0) + pad })));
@@ -188,6 +190,10 @@
   const keyOf = (base, target, v) => `${prefix(base, target)}#${Math.max(0, Math.round(v))}`;
   const vOfKey = (k) => { const m = /#(\d+)$/.exec(String(k || "")); return m ? +m[1] : null; };
   // Kept utterances a new one replaces: the same speech heard again lands within 1.5 s of the old start.
+  // A fragment must not replace the sentence it is a piece of: leaving a kept part, Google hears the speech from
+  // its middle and answers with a few words, which land on a kept sentence several times as long (seen 2026-12-09:
+  // 1.8 s took the place of 6.3 s, and left a hole). True when such a sentence is kept where the new one lands.
+  const fragmentOf = (items, v, ms) => items.some((it) => Math.abs(it.v - v) < 1500 && it.ms >= 2 * ms);
   const replaced = (items, v, ms) => items.filter((it) => Math.abs(it.v - v) < 1500 || (it.v > v && it.v < v + ms - 300));
 
   // ── the voice's words on replay ──────────────────────────────────────────────────────────
@@ -326,5 +332,5 @@
   // A new line replaces kept lines it overlaps (the same speech heard again).
   const mergeLines = (lines, l) => lines.filter((x) => x.end <= l.v || x.v >= l.end).concat(l).sort((a, b) => a.v - b.v);
 
-  g.SV_LIVEVOICE = { pages, cutAt, cuesOf, spanOf, pieceCut, mergeLines, SEEK_JUMP_MS, GAP_MS, COVER_EDGE_MS, SHIFT_MAX_S, predict, ingest, sampleAt, videoAt, cutter, pair, place, mergeRanges, growRange, allRanges, backed, punch, covered, inRanges, due, clampShift, prefix, keyOf, vOfKey, replaced };
+  g.SV_LIVEVOICE = { pages, cutAt, cuesOf, spanOf, pieceCut, mergeLines, SEEK_JUMP_MS, GAP_MS, COVER_EDGE_MS, SHIFT_MAX_S, predict, ingest, sampleAt, videoAt, cutter, pair, place, mergeRanges, growRange, allRanges, backed, punch, covered, inRanges, due, clampShift, prefix, keyOf, vOfKey, replaced, fragmentOf };
 })(globalThis);
