@@ -109,6 +109,15 @@ try {
     w0 = wallNow(); for (let i = 0; i < 6; i++) { tickAt(81000, w0); await sleep(250); } // back into it
     out.g = { kept: kv.items.length - items0, covered: kv.covered, heard: LV.allRanges(kv.ranges).filter((r) => r.to > 80000).map((r) => [Math.round(r.from), Math.round(r.to)]) };
     lvWs = null; lvOpened = false;
+    // Two kept sentences that overlap on the video (3 s at 90 s, 3 s at 92 s): the second waits for the first.
+    await __svLiveVoice.seed(base, "fa", 90000, 3.0, 440); await __svLiveVoice.seed(base, "fa", 92000, 3.0, 660);
+    await __svLiveVoice.seedRange(base, "fa", 88000, 99000);
+    kv.base = null; out.starts.splice(0);
+    const ends = []; const stOrig = AudioBufferSourceNode.prototype.start;
+    AudioBufferSourceNode.prototype.start = function (when, off) { ends.push({ from: when, to: when + this.buffer.duration - (off || 0) }); return stOrig.apply(this, arguments); };
+    await play(89000, 7500);
+    AudioBufferSourceNode.prototype.start = stOrig;
+    out.i = { n: ends.length, gapMs: ends.length === 2 ? Math.round((ends[1].from - ends[0].to) * 1000) : null, starts: out.starts.splice(0) };
     // A hold with no clock to end it: the tab's own sound ends it within about a second, and a clock that goes on
     // saying "paused" does not bring it back.
     const pausedAt = { base, live: false, vid: true, videoMs: 81500, rate: 1, paused: true, wall: wallNow(), shift: 0 };
@@ -150,6 +159,7 @@ try {
   check("music under the speech: nothing kept, so the part is not covered on a replay", r.g.kept === 0 && r.g.covered === false, JSON.stringify(r.g));
   check("a hold ends when the tab makes sound for a second, and stays ended while the clock repeats itself", r.h.held === "suspended" && r.h.afterSound === "running" && r.h.afterSameClock === "running", JSON.stringify(r.h));
   check("the next real pause holds again", r.h.afterRealPause === "suspended", JSON.stringify(r.h));
+  check("two kept sentences that overlap play one after the other, not at once", r.i.n === 2 && r.i.gapMs >= 0 && r.i.gapMs < 150, JSON.stringify(r.i));
   check("no page errors", !errs.length, errs.join(" | "));
 } finally {
   await ctx.close();

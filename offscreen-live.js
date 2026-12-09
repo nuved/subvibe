@@ -739,11 +739,17 @@ function kvReplay(t, rate, ranges) {
     src.buffer = rec.buf;
     src.playbackRate.value = rate;
     src.connect(ctx.destination);
-    const inS = Math.max(0, (d.at - t) / rate / 1000), off = d.offsetMs / 1000;
+    const off = d.offsetMs / 1000;
     if (off >= rec.buf.duration) continue;
-    src.start(ctx.currentTime + inS, off);
+    // One voice at a time. Each sentence is kept at the moment its speech began, and a translation is often longer
+    // than the time to the next sentence, so two kept sentences can overlap (operator, 2026-12-09: "two voices at
+    // the beginning"; 0.1-9.9 s and 6.4-21.4 s). Live never did that: it spoke one after the other. So does the
+    // replay: a sentence waits for the one before it to end.
+    let busy = 0; for (const p of k.playing.values()) busy = Math.max(busy, p.end || 0);
+    const startAt = Math.max(ctx.currentTime + Math.max(0, (d.at - t) / rate / 1000), busy), inS = startAt - ctx.currentTime;
+    src.start(startAt, off);
     k.started.add(key + "@" + k.round);
-    k.playing.set(key, { src });
+    k.playing.set(key, { src, end: startAt + (rec.buf.duration - off) / rate });
     lvLastActivityAt = Date.now(); // a replay is not idle
     if (lvLiveGain) lvLiveGain.gain.setTargetAtTime(0, ctx.currentTime + inS, 0.05); // Live's own voice steps aside
     src.onended = () => {
