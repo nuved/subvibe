@@ -226,3 +226,23 @@ test("pieces of one turn sit back to back: a sentence goes to one piece only", (
   const lines = L.mergeLines(L.mergeLines([], { ...a, text: "A" }), { ...b, text: "B" });
   assert.deepEqual(lines.map((l) => l.text), ["A", "B"], "so neither replaces the other");
 });
+
+test("a heard part with no kept voice near is not covered: Google speaks it again", () => {
+  const ranges = [{ from: 0, to: 60000 }];
+  assert.deepEqual(L.backed(ranges, []), [], "nothing kept: nothing covered");
+  const b = L.backed(ranges, [{ v: 10000, ms: 2000 }, { v: 14000, ms: 2000 }, { v: 40000, ms: 1000 }]);
+  assert.deepEqual(b, [{ from: 4000, to: 22000 }, { from: 34000, to: 47000 }]);
+  assert.equal(L.covered(b, 12000), true);
+  assert.equal(L.covered(b, 28000), false, "20 s with no sentence kept");
+  assert.deepEqual(L.backed([{ from: 11000, to: 12000 }], [{ v: 10000, ms: 2000 }]), [{ from: 11000, to: 12000 }], "never wider than what was heard");
+});
+
+test("a sentence that could not be kept takes its part out of the heard ranges", () => {
+  const st = { open: { epoch: 0, base: "b", from: 30000, to: 50000 }, done: [{ from: 0, to: 20000 }] };
+  assert.equal(L.punch(st, 5000, 8000), true);
+  assert.deepEqual(st.done, [{ from: 0, to: 5000 }, { from: 8000, to: 20000 }]);
+  assert.equal(L.punch(st, 45000, 52000), true, "the open range: what was heard before it stays, the rest starts after it");
+  assert.deepEqual(L.allRanges(st), [{ from: 0, to: 5000 }, { from: 8000, to: 20000 }, { from: 30000, to: 45000 }]);
+  assert.equal(st.open.from, 52000);
+  assert.equal(L.punch(st, 21000, 29000), false, "nothing heard there");
+});

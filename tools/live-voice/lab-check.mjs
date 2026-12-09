@@ -100,6 +100,24 @@ try {
     kvClock({ base, live: false, vid: true, videoMs: 50500, rate: 1, paused: false, wall: wallNow(), shift: 0 }); // jump back
     await sleep(200);
     out.f = { piecesBeforeJump: before - kept0, lines: kv.lines.slice(kept0).map((l) => ({ v: l.v, end: l.end, text: l.text, orig: l.orig })), turnLeft: lvTurn.out };
+    // Music under the speech: the tab is never quiet, so no onset and no measured lag; no sentence can be placed
+    // and none is kept. That part must not count as heard, or its replay is silence (nothing goes to Google there).
+    const tickAt = (v0, w0) => kvClock({ base, live: false, vid: true, videoMs: v0 + (wallNow() - w0), rate: 1, paused: false, wall: wallNow(), shift: 0 });
+    lvLagMs = 0; lvSeekMuteUntil = 0; kv.onsets = []; lvWs = { readyState: 1, send() {}, close() {} }; lvOpened = true;
+    let w0 = wallNow(); const items0 = kv.items.length;
+    for (let i = 0; i < 28; i++) { tickAt(80000, w0); kvPiece(i % 10 < 8 ? new Float32Array(6000).fill(0.2) : new Float32Array(6000), 250, i % 10 < 8); await sleep(250); }
+    w0 = wallNow(); for (let i = 0; i < 6; i++) { tickAt(81000, w0); await sleep(250); } // back into it
+    out.g = { kept: kv.items.length - items0, covered: kv.covered, heard: LV.allRanges(kv.ranges).filter((r) => r.to > 80000).map((r) => [Math.round(r.from), Math.round(r.to)]) };
+    lvWs = null; lvOpened = false;
+    // A hold with no clock to end it: the tab's own sound ends it within about a second, and a clock that goes on
+    // saying "paused" does not bring it back.
+    const pausedAt = { base, live: false, vid: true, videoMs: 81500, rate: 1, paused: true, wall: wallNow(), shift: 0 };
+    kvClock(pausedAt); await sleep(150);
+    out.h = { held: lvCtxOut.state };
+    for (let i = 0; i < 12; i++) { lvTabSound(new Float32Array(1600).fill(0.2)); await sleep(100); }
+    out.h.afterSound = lvCtxOut.state;
+    kvClock({ ...pausedAt, wall: wallNow() }); await sleep(150); out.h.afterSameClock = lvCtxOut.state;
+    kvClock({ ...pausedAt, paused: false, wall: wallNow() }); kvClock({ ...pausedAt, wall: wallNow() }); await sleep(150); out.h.afterRealPause = lvCtxOut.state;
     kvEnd();
     await chrome.runtime.sendMessage({ type: "AUDIO_DELETE", prefix: base + ":live:" });
     return out;
@@ -129,6 +147,9 @@ try {
   check("a jump keeps the words so far: all four sentences are kept lines", /^Erster Satz/.test(words) && /als$/.test(words) && f.lines.length >= 2, JSON.stringify(f.lines.map((l) => [l.v, l.end, l.text.slice(0, 20) + "…" + l.text.slice(-12)])));
   check("the kept pieces sit back to back on the video, from about 50.5 s (voice at 51.5 s, lag 1 s)", f.lines.length && f.lines[0].v >= 50000 && f.lines[0].v <= 51000 && f.lines.every((l, i) => !i || l.v >= f.lines[i - 1].end - 1), JSON.stringify(f.lines.map((l) => [l.v, l.end])));
   check("the spoken words go with them", f.lines.map((l) => l.orig).join(" ") === sentsOrigAll, JSON.stringify(f.lines.map((l) => l.orig)));
+  check("music under the speech: nothing kept, so the part is not covered on a replay", r.g.kept === 0 && r.g.covered === false, JSON.stringify(r.g));
+  check("a hold ends when the tab makes sound for a second, and stays ended while the clock repeats itself", r.h.held === "suspended" && r.h.afterSound === "running" && r.h.afterSameClock === "running", JSON.stringify(r.h));
+  check("the next real pause holds again", r.h.afterRealPause === "suspended", JSON.stringify(r.h));
   check("no page errors", !errs.length, errs.join(" | "));
 } finally {
   await ctx.close();
