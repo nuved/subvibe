@@ -13,7 +13,7 @@ It's optional. SubVibe works without it, with an OpenAI, Anthropic or Google key
 The line looks like this (the popup fills in your browser's extension id and the version's tag):
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/nuved/subvibe/v1330.7.0/bridge/install.sh | bash -s -- --ref v1330.7.0 <extension-id>
+curl -fsSL https://raw.githubusercontent.com/nuved/subvibe/v1330.8.0/bridge/install.sh | bash -s -- --ref v1330.8.0 <extension-id>
 ```
 
 From a downloaded SubVibe folder the same script runs as `bash bridge/install.sh <extension-id>`.

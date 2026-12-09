@@ -3,6 +3,14 @@
 Each release's full notes are in [docs/releases/](docs/releases/) and on the
 [GitHub releases page](https://github.com/nuved/subvibe/releases), where the packages are.
 
+## 1330.8.0 (2026-12-09)
+
+- The setup page says that Google's key is free and needs no card, and what the live voice costs for
+  someone who turns billing on at Google (about 4 cents a minute).
+- The privacy page says what Live keeps since 1330.6 (the translated voice and its words, on the
+  device, deleted with "Forget it"), and what Google may do with what is sent on its free key.
+- No change to how the extension works; the fixes of 1330.7 are all in.
+
 ## 1330.7.0 (2026-12-09)
 
 Fixes for the live voice of 1330.6. All were found on real videos, most with a recorder on the capture page.
