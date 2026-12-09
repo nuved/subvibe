@@ -61,9 +61,6 @@ New in this version
 
 Fixed in this version
 
-The last version kept the live voice for the first time, and on real videos
-it had faults. Sorry to everyone who ran into them. Fixed now:
-
 • Words on the video and no voice after pausing or jumping, sometimes for
   minutes
 • The voice falling behind its words after every pause
@@ -137,6 +134,10 @@ Mohammadreza A. Fard: "Thank you! Learning a language with real videos is exactl
 Try the word highlight and showing both lines at once, the original above your language."
 
 ## Rejected wording (keep it out of the description)
+
+2026-12-09, operator: the store counts anything that is not about what the extension does as spam.
+So no apology and no story in the description; the "Fixed in this version" list states the fixes
+only. The apology is in the GitHub release notes (docs/releases/v1330.7.0.md).
 
 2026-12-06, 1330.6 rejected as "Keyword Spam" (reference Yellow Argon), quoting the line
 "Version numbers honor the maker's father — that's why they start at 1330." The store counts text
