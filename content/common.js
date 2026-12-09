@@ -4119,6 +4119,14 @@
       const big = tOn && (settings.bigLine === "tr" || !oOn) ? rt : oOn ? ro : rt;
       ro.classList.toggle("sv-anchored", oOn && (ro === big || ro.dir === big.dir));
       rt.classList.toggle("sv-anchored", tOn && (rt === big || rt.dir === big.dir));
+      // The small line when it reads the other way: it ends at the edge the big line starts from, so the two
+      // share one edge. That edge is 15 em of the BIG line from the centre; in px, since the small line's em differs.
+      const small = big === ro ? rt : ro, pair = oOn && tOn && small.dir !== big.dir;
+      for (const r of [ro, rt]) { r.classList.remove("sv-pair-right", "sv-pair-left"); r.style.removeProperty("--sv-pair-col"); }
+      if (pair) {
+        small.classList.add(big.dir === "rtl" ? "sv-pair-right" : "sv-pair-left");
+        small.style.setProperty("--sv-pair-col", (15 * (parseFloat(getComputedStyle(big).fontSize) || 20)).toFixed(1) + "px");
+      }
     }
     // Nothing new arrives for a moment and words are still waiting: turn the row so they are not lost.
     clearTimeout(liveFitT);
