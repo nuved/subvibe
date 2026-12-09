@@ -230,10 +230,13 @@ test("pieces of one turn sit back to back: a sentence goes to one piece only", (
 test("a heard part with no kept voice near is not covered: Google speaks it again", () => {
   const ranges = [{ from: 0, to: 60000 }];
   assert.deepEqual(L.backed(ranges, []), [], "nothing kept: nothing covered");
-  const b = L.backed(ranges, [{ v: 10000, ms: 2000 }, { v: 14000, ms: 2000 }, { v: 40000, ms: 1000 }]);
-  assert.deepEqual(b, [{ from: 4000, to: 22000 }, { from: 34000, to: 47000 }]);
+  const b = L.backed(ranges, [{ v: 10000, ms: 2000 }, { v: 15500, ms: 2000 }, { v: 40000, ms: 1000 }]);
+  assert.deepEqual(b, [{ from: 8000, to: 19500 }, { from: 38000, to: 43000 }], "a 3.5 s pause between two sentences is one stretch");
   assert.equal(L.covered(b, 12000), true);
   assert.equal(L.covered(b, 28000), false, "20 s with no sentence kept");
+  const hole = L.backed([{ from: 96000, to: 152000 }], [{ v: 118000, ms: 15000 }, { v: 138700, ms: 12300 }]);
+  assert.equal(L.covered(hole, 135600), false, "15 s kept, 5.7 s of nothing, the next kept: the hole goes to Google");
+  assert.equal(L.covered(hole, 125000), true);
   assert.deepEqual(L.backed([{ from: 11000, to: 12000 }], [{ v: 10000, ms: 2000 }]), [{ from: 11000, to: 12000 }], "never wider than what was heard");
 });
 
@@ -245,4 +248,11 @@ test("a sentence that could not be kept takes its part out of the heard ranges",
   assert.deepEqual(L.allRanges(st), [{ from: 0, to: 5000 }, { from: 8000, to: 20000 }, { from: 30000, to: 45000 }]);
   assert.equal(st.open.from, 52000);
   assert.equal(L.punch(st, 21000, 29000), false, "nothing heard there");
+});
+
+test("a few words do not replace the kept sentence they are a piece of", () => {
+  const items = [{ v: 148000, ms: 6300 }];
+  assert.equal(L.fragmentOf(items, 149000, 1800), true);
+  assert.equal(L.fragmentOf(items, 148200, 5900), false, "the same sentence heard again replaces it");
+  assert.equal(L.fragmentOf(items, 160000, 1800), false);
 });

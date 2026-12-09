@@ -888,6 +888,7 @@ async function kvStore(u, k) {
   const last = u.pieces[u.pieces.length - 1];
   k.prev = p ? { cut: u.cut, endWall: last.wall, v: p.v, ms: u.ms, base: p.base } : null;
   if (!p || !p.base || u.ms < 250) { if (u.ms >= 250) kvLost(u, k); return; } // a sentence we can't place is played, not kept
+  if (k.base === p.base && LV.fragmentOf(k.items, p.v, u.ms)) return; // a few words on a kept sentence: the sentence stays
   k.placed.push({ firstWall: u.firstWall, v: p.v, ms: u.ms, base: p.base });
   while (k.placed.length && k.placed[0].firstWall < wallNow() - 60000) k.placed.shift();
   const n = u.pieces.reduce((a, x) => a + x.f.length, 0), f32 = new Float32Array(n);
