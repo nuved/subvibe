@@ -101,6 +101,20 @@ try {
     kvClock({ base, live: false, vid: true, videoMs: 50500, rate: 1, paused: false, wall: wallNow(), shift: 0 }); // jump back
     await sleep(200);
     out.f = { piecesBeforeJump: before - kept0, lines: kv.lines.slice(kept0).map((l) => ({ v: l.v, end: l.end, text: l.text, orig: l.orig })), turnLeft: lvTurn.out };
+    // Continuous speech: 17 s of voice with no pause (kept as 15 s + the rest), its words arriving sentence by
+    // sentence. Every piece of the words must become a kept line, back to back over the voice.
+    clock = { v0: 120000, w0: wallNow() }; lvLagMs = 1000; lvSeekMuteUntil = 0; lvTurn = { orig: "", out: "" };
+    const tk = () => kvClock({ base, live: false, vid: true, videoMs: clock.v0 + (wallNow() - clock.w0), rate: 1, paused: false, wall: wallNow(), shift: 0 });
+    for (let i = 0; i < 6; i++) { tk(); await sleep(250); }
+    const linesBefore = kv.lines.length;
+    for (let i = 0; i < 68; i++) {
+      tk(); kvPiece(new Float32Array(6000).fill(0.2), 250, true);
+      if (i % 8 === 7) { const n = (i + 1) / 8; lvTurn.out += "Satz Nummer " + n + " der langen Rede geht hier weiter und sagt noch etwas dazu. "; lvTurn.orig += "Sentence number " + n + " of the long talk goes on here and says a bit more. "; kvText(); }
+      await sleep(250);
+    }
+    kvPiece(new Float32Array(12000), 500, false); sendLiveText(true);
+    for (let i = 0; i < 16; i++) { tk(); await sleep(250); }
+    out.j = { lines: kv.lines.slice(linesBefore).filter((l) => l.v >= 119000 && l.v < 140000).map((l) => [l.v, l.end, l.text.length]), voice: kv.items.filter((it) => it.v >= 119000 && it.v < 140000).map((it) => [it.v, it.ms]) };
     // Music under the speech: the tab is never quiet, so no onset and no measured lag; no sentence can be placed
     // and none is kept. That part must not count as heard, or its replay is silence (nothing goes to Google there).
     const tickAt = (v0, w0) => kvClock({ base, live: false, vid: true, videoMs: v0 + (wallNow() - w0), rate: 1, paused: false, wall: wallNow(), shift: 0 });
@@ -161,6 +175,8 @@ try {
   check("a hold ends when the tab makes sound for a second, and stays ended while the clock repeats itself", r.h.held === "suspended" && r.h.afterSound === "running" && r.h.afterSameClock === "running", JSON.stringify(r.h));
   check("the next real pause holds again", r.h.afterRealPause === "suspended", JSON.stringify(r.h));
   check("two kept sentences that overlap play one after the other, not at once", r.i.n === 2 && r.i.gapMs >= 0 && r.i.gapMs < 150, JSON.stringify(r.i));
+  { const L2 = r.j.lines, gaps = L2.slice(1).map((l, i) => l[0] - L2[i][1]), from = L2.length ? L2[0][0] : 0, to = L2.length ? L2[L2.length - 1][1] : 0;
+    check("continuous speech: every piece of the words is a kept line, back to back over the kept voice", L2.length >= 3 && gaps.every((g) => g >= 0 && g < 600) && to - from > 14000, JSON.stringify(r.j)); }
   check("no page errors", !errs.length, errs.join(" | "));
 } finally {
   await ctx.close();
