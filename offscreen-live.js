@@ -442,7 +442,7 @@ function ensureOut() {
     // Belt and braces: a suspended context schedules silently forever.
     if (lvVidPaused) lvCtxOut.suspend().catch(() => {}); // made during a pause: waits like the rest
     else if (lvCtxOut.state === "suspended") lvCtxOut.resume().catch(() => {});
-    lvLiveGain = lvCtxOut.createGain();
+    lvLiveGain = lvCtxOut.createGain(); lvDucked = false;
     lvLiveGain.connect(lvCtxOut.destination);
   }
   return lvCtxOut;
@@ -622,7 +622,7 @@ function kvBegin() {
     placed: [], line: null, pendLines: [], lines: [], linesDirty: false, linesRev: 0, keptSig: "", outFrom: 0, origFrom: 0,
     shift: 0, covered: false, coveredSince: 0, rec: false, epoch: -1, paused: true, tick: 0, putQ: Promise.resolve(),
   };
-  kv.tick = setInterval(kvDecide, 100);
+  kv.tick = setInterval(() => { kvDuck(); kvDecide(); }, 100);
 }
 
 function kvEnd() {
@@ -781,13 +781,13 @@ function kvReplay(t, rate, ranges) {
     const startAt = Math.max(ctx.currentTime + Math.max(0, (d.at - t) / rate / 1000), busy), inS = startAt - ctx.currentTime;
     src.start(startAt, off);
     k.started.add(key + "@" + k.round);
-    k.playing.set(key, { src, end: startAt + (rec.buf.duration - off) / rate });
+    k.playing.set(key, { src, start: startAt, end: startAt + (rec.buf.duration - off) / rate });
     lvLastActivityAt = Date.now(); // a replay is not idle
-    if (lvLiveGain) lvLiveGain.gain.setTargetAtTime(0, ctx.currentTime + inS, 0.05); // Live's own voice steps aside
+    // Live's own voice steps aside while this sounds: kvDuck, from what is sounding now, not from a timer set here.
     src.onended = () => {
       if (kv !== k) return;
       k.playing.delete(key);
-      if (!k.playing.size && lvLiveGain && lvCtxOut) lvLiveGain.gain.setTargetAtTime(1, lvCtxOut.currentTime, 0.1);
+      kvDuck();
     };
   }
 }
@@ -813,7 +813,29 @@ function kvStopAll() {
   for (const p of k.playing.values()) { try { p.src.onended = null; p.src.stop(); } catch {} }
   k.playing.clear();
   k.round++; // what was cut off may start again (from where the video now is)
-  if (lvLiveGain && lvCtxOut) lvLiveGain.gain.setTargetAtTime(1, lvCtxOut.currentTime, 0.1);
+  kvDuck();
+}
+
+// Live's own voice is turned down while a kept sentence sounds, and only then. It used to be turned down by a
+// change set on the audio clock for the moment the kept sentence would start, and turned up again when that
+// sentence ended. A pause or a seek in between stopped the sentence (so it never "ended") after turning the
+// voice up, and then the change still waiting on the clock turned it down, with nothing left to turn it up: Live
+// went on, its words showed, and no voice was heard until the next kept sentence happened to end (operator,
+// 2026-12-09, recorder: four pauses in ten seconds, then gain 0 with nothing playing for over a minute; the
+// store's 1330.6 has the same, in a narrower window). Now the volume is set from what is sounding at this
+// moment, ten times a second and at every start and stop; nothing is left waiting on the clock.
+let lvDucked = false;
+function kvDuck() {
+  if (!lvLiveGain || !lvCtxOut) { lvDucked = false; return; }
+  const now = lvCtxOut.currentTime;
+  let sounding = false;
+  if (kv) for (const p of kv.playing.values()) if ((p.start || 0) <= now + 0.12) { sounding = true; break; }
+  if (sounding === lvDucked) return;
+  lvDucked = sounding;
+  // Every change first clears whatever was set before it, so no earlier change can come after a later one.
+  const g = lvLiveGain.gain;
+  try { g.cancelScheduledValues(0); } catch {}
+  g.setTargetAtTime(sounding ? 0 : 1, now, sounding ? 0.05 : 0.1);
 }
 
 async function kvFetch(keys) {

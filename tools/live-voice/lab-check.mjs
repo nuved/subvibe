@@ -152,6 +152,20 @@ try {
     out.h.afterSound = lvCtxOut.state;
     kvClock({ ...pausedAt, wall: wallNow() }); await sleep(150); out.h.afterSameClock = lvCtxOut.state;
     kvClock({ ...pausedAt, paused: false, wall: wallNow() }); kvClock({ ...pausedAt, wall: wallNow() }); await sleep(150); out.h.afterRealPause = lvCtxOut.state;
+    // Pauses while a kept sentence is about to start or is sounding, then on to a part that is not kept: Live's own
+    // voice must be at full volume there. (It stayed at 0: the change set for the sentence's start outlived its stop.)
+    { await __svLiveVoice.seed(base, "fa", 200000, 3.0, 440); await __svLiveVoice.seedRange(base, "fa", 198000, 204000);
+      kv.base = null; let v0 = 199700, w0 = wallNow(), pausedNow = false;
+      const ck = () => kvClock({ base, live: false, vid: true, videoMs: pausedNow ? v0 : v0 + (wallNow() - w0), rate: 1, paused: pausedNow, wall: wallNow(), shift: 0 });
+      for (let i = 0; i < 4; i++) { ck(); await sleep(100); }
+      for (let n = 0; n < 4; n++) { v0 = v0 + (wallNow() - w0); pausedNow = true; ck(); await sleep(120); pausedNow = false; w0 = wallNow(); ck(); await sleep(130); }
+      const tone = () => { const i16 = new Int16Array(2400); for (let i = 0; i < i16.length; i++) i16[i] = Math.sin(i / 8) * 9000; let b = ""; const u = new Uint8Array(i16.buffer); for (let i = 0; i < u.length; i++) b += String.fromCharCode(u[i]); return btoa(b); };
+      const say = async (ms) => { for (let t = 0; t < ms; t += 100) { ck(); scheduleLiveAudio(tone(), "audio/pcm;rate=24000"); await sleep(100); } }; // Live speaking: its volume can be read only while sound goes through it
+      lvSeekMuteUntil = 0; v0 = 230000; w0 = wallNow(); ck(); await sleep(150); lvSeekMuteUntil = 0; await say(1500); // a part never heard
+      out.m = { gain: +lvLiveGain.gain.value.toFixed(2), playing: kv.playing.size, covered: kv.covered };
+      // and while a kept sentence sounds, Live's own voice is down
+      v0 = 200200; w0 = wallNow(); ck(); await sleep(150); lvSeekMuteUntil = 0; await say(1200);
+      out.m.gainUnderKept = +lvLiveGain.gain.value.toFixed(2); out.m.playingKept = kv.playing.size; }
     // A video that is loading looks live for a moment: the kept voice must not be switched off for it. A real
     // live stream switches it off after 2 s and the tab is told (covered: false); 3 s of "not live" brings it back.
     { const ck = (live) => kvClock({ base, live, vid: true, videoMs: 10200, rate: 1, paused: false, wall: wallNow(), shift: 0 });
@@ -200,6 +214,8 @@ try {
     check("continuous speech: every piece of the words is a kept line, back to back over the kept voice", L2.length >= 3 && gaps.every((g) => g >= 0 && g < 600) && to - from > 14000, JSON.stringify(r.j)); }
   check("a 5 s pause leaves the voice at most its own last second behind, and it catches up", r.e.backlogAfterPause > 500 && r.e.backlogAfterPause < 1300 && r.e.backlogLater < 250, "ms behind after play " + r.e.backlogAfterPause + ", 1.7 s later " + r.e.backlogLater);
   check("a moment of looking live does not switch the kept voice off; a live stream does, the tab is told, and it comes back", r.k.offAfterBlip === false && r.k.offWhenLive === true && r.k.toldTab === true && r.k.backOn === true, JSON.stringify(r.k));
+  check("after pauses around a kept sentence, Live's own voice is at full volume where nothing is kept", r.m.gain > 0.9 && r.m.playing === 0 && r.m.covered === false, JSON.stringify(r.m));
+  check("Live's own voice is down while a kept sentence sounds", r.m.playingKept >= 1 && r.m.gainUnderKept < 0.2, JSON.stringify(r.m));
   check("no page errors", !errs.length, errs.join(" | "));
 } finally {
   await ctx.close();
