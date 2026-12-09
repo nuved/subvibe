@@ -3,6 +3,25 @@
 Each release's full notes are in [docs/releases/](docs/releases/) and on the
 [GitHub releases page](https://github.com/nuved/subvibe/releases), where the packages are.
 
+## 1330.7.0 (2026-12-09)
+
+Fixes for the live voice of 1330.6. All were found on real videos, most with a recorder on the capture page.
+
+- Fixed: after a pause or a jump the words went on and no voice was heard, sometimes for minutes. The
+  volume of the live voice, turned down while a kept sentence plays, could stay down.
+- Fixed: after a pause the voice came later than its words, by the length of the pause, and each
+  pause added to it. The silence Google sends while nothing is said is no longer queued.
+- Fixed: a part marked as heard with no voice kept for it (music under the speech, a sentence that
+  could not be placed) was replayed as silence. Such a part, and any gap of more than 2.5 s between
+  kept sentences, goes to Google again.
+- Fixed: over continuous speech only the first piece of the words was kept, so the kept voice played
+  with no words on the video. Every piece is kept now.
+- Fixed: two kept sentences that overlap were played at once. They play one after the other.
+- Fixed: going to another video (a Short to a video) could leave the old video's kept lines on screen
+  and hide the live words. A loading video is no longer taken for a live stream.
+- A pause hold that is wrong ends by itself when the tab makes sound.
+- The two live lines share one edge when they read in opposite directions (English over Persian).
+
 ## 1330.6.0 (2026-12-06)
 
 - The live voice is kept on the device, tied to the video's time, and plays on the picture when you

@@ -86,6 +86,9 @@ languages, right to left done properly (Persian, Arabic, Hebrew, Urdu), with a b
   ([SECURITY.md](SECURITY.md)). The first scan caught Chinese, Japanese and Korean lines shown
   right to left; fixed.
 
+**1330.7** fixes the live voice going silent or falling behind its words after a pause or a jump,
+and kept parts that replayed with no voice or no words.
+
 All changes: [CHANGELOG](CHANGELOG.md) and the [release notes](https://github.com/nuved/subvibe/releases).
 
 ## Good for learning a language

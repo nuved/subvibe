@@ -59,6 +59,17 @@ New in this version
 • Pausing the video holds the voice and the line until you press play; long
   speeches are kept whole.
 
+Fixed in this version
+
+The last version kept the live voice for the first time, and on real videos
+it had faults. Sorry to everyone who ran into them. Fixed now:
+
+• Words on the video and no voice after pausing or jumping, sometimes for
+  minutes
+• The voice falling behind its words after every pause
+• Parts that replayed with no voice, or with a voice and no words
+• Two voices speaking at once at the start of some videos
+
 Two ways to follow a video
 
 • Live Translate — hear the video in your language as it plays, powered by
