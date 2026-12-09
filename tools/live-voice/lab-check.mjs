@@ -152,6 +152,17 @@ try {
     out.h.afterSound = lvCtxOut.state;
     kvClock({ ...pausedAt, wall: wallNow() }); await sleep(150); out.h.afterSameClock = lvCtxOut.state;
     kvClock({ ...pausedAt, paused: false, wall: wallNow() }); kvClock({ ...pausedAt, wall: wallNow() }); await sleep(150); out.h.afterRealPause = lvCtxOut.state;
+    // A video that is loading looks live for a moment: the kept voice must not be switched off for it. A real
+    // live stream switches it off after 2 s and the tab is told (covered: false); 3 s of "not live" brings it back.
+    { const ck = (live) => kvClock({ base, live, vid: true, videoMs: 10200, rate: 1, paused: false, wall: wallNow(), shift: 0 });
+      for (let i = 0; i < 4; i++) { ck(false); await sleep(250); } out.kept.splice(0);
+      kv.keptSig = "the tab holds kept lines"; // as when the tab was last sent a kept part
+      ck(true); await sleep(300); ck(false); await sleep(300);
+      out.k = { offAfterBlip: kv.off };
+      for (let i = 0; i < 10; i++) { ck(true); await sleep(250); }
+      out.k.offWhenLive = kv.off; out.k.toldTab = out.kept.some((x) => x.covered === false);
+      for (let i = 0; i < 15; i++) { ck(false); await sleep(250); }
+      out.k.backOn = kv.off === false && kv.base === base; }
     kvEnd();
     await chrome.runtime.sendMessage({ type: "AUDIO_DELETE", prefix: base + ":live:" });
     return out;
@@ -188,6 +199,7 @@ try {
   { const L2 = r.j.lines, gaps = L2.slice(1).map((l, i) => l[0] - L2[i][1]), from = L2.length ? L2[0][0] : 0, to = L2.length ? L2[L2.length - 1][1] : 0;
     check("continuous speech: every piece of the words is a kept line, back to back over the kept voice", L2.length >= 3 && gaps.every((g) => g >= 0 && g < 600) && to - from > 14000, JSON.stringify(r.j)); }
   check("a 5 s pause leaves the voice at most its own last second behind, and it catches up", r.e.backlogAfterPause > 500 && r.e.backlogAfterPause < 1300 && r.e.backlogLater < 250, "ms behind after play " + r.e.backlogAfterPause + ", 1.7 s later " + r.e.backlogLater);
+  check("a moment of looking live does not switch the kept voice off; a live stream does, the tab is told, and it comes back", r.k.offAfterBlip === false && r.k.offWhenLive === true && r.k.toldTab === true && r.k.backOn === true, JSON.stringify(r.k));
   check("no page errors", !errs.length, errs.join(" | "));
 } finally {
   await ctx.close();

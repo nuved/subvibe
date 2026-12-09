@@ -4498,8 +4498,8 @@
     if (msg.type === "AUDIO_CUE") onAudioCue(msg.text);
     else if (msg.type === "AUDIO_STOP") stopAudio();
     else if (msg.type === "AUDIO_ERROR") setStatus("Audio: " + msg.error, true);
-    else if (msg.type === "LIVE_LINE") { if (!liveVoiceOnly) liveShow(msg.original, msg.translated); }
-    else if (msg.type === "LIVE_KEPT") onLiveKept(msg);
+    else if (msg.type === "LIVE_LINE") { liveClockStart(); if (!liveVoiceOnly) liveShow(msg.original, msg.translated); } // Live is running: it needs this tab's clock
+    else if (msg.type === "LIVE_KEPT") { liveClockStart(); onLiveKept(msg); }
     else if (msg.type === "LIVE_STATE") {
       if (msg.running) {
         // Perfect-sync already on stage → keep it (text + karaoke) and let the
@@ -4602,6 +4602,7 @@
     const clip = currentClipId();
     if (clip !== lastClip) {
       lastClip = clip; lastClipChangeAt = performance.now();
+      liveKeptStop(); // another video: the kept lines of the one before are not its lines (the capture page sends this one's)
       // A file already held FOR this clip (it landed in the second before this tick) stays — dropping it
       // left Netflix in line-by-line scrape with no board until a refresh. Track picks never carry over.
       if (interceptedClipId !== clip) dropInterceptedCues(); else { userTrackPick = null; nativeCueTrack = null; }
