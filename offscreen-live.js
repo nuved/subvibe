@@ -645,13 +645,26 @@ function kvStats() {
 
 // The tab's clock (content/common.js liveClockSend), twice a second and on play/pause/seek/rate.
 function kvClock(m) {
-  if (!kv || kv.off || !lvRunning) return;
+  if (!kv || !lvRunning) return;
+  // A live stream has no timeline to keep a voice on: today's Live. But a video that is only loading can look
+  // live for a moment (no length yet), and that used to switch the kept voice off for the whole session, with the
+  // tab left showing the lines of the video before: Live's voice and no words (operator, 2026-12-09, going from
+  // a Short to a video). So: live for 2 s before it counts, the tab is told, and 3 s of "not live" brings it back.
   if (m.live) {
-    // A live stream has no timeline to keep a voice on: today's Live.
-    kv.off = true; kv.covered = false; kvStopAll(); applyLiveSync();
+    kv.notLiveSince = 0;
+    if (kv.off) return;
+    if (!kv.liveSince) kv.liveSince = Date.now();
+    if (Date.now() - kv.liveSince < 2000) return;
+    kv.off = true; kv.covered = false; kvStopAll(); applyLiveSync(); kvSendKept(kv, []);
     lvClockSays(false); // no clock is read from here on: nothing may stay held
     if (!lvWs) connectLive();
     return;
+  }
+  kv.liveSince = 0;
+  if (kv.off) {
+    if (!kv.notLiveSince) kv.notLiveSince = Date.now();
+    if (Date.now() - kv.notLiveSince < 3000) return;
+    kv.off = false; kv.notLiveSince = 0; kv.base = null; kv.hist = []; kv.epoch = -1; kv.paused = true; // as a new video: loaded below
   }
   kv.lastClockAt = Date.now();
   if (m.base !== kv.base) kvLoad(String(m.base || ""));
@@ -706,6 +719,14 @@ function kvDecide() {
   if (!k || k.off || !lvRunning || !k.loaded || !k.hist.length) return;
   const now = wallNow(), s = LV.sampleAt(k.hist, now), t = LV.videoAt(k.hist, now);
   if (!s || t == null) return;
+  // The tab has not said for 5 s where the video is (it does twice a second, paused or not): what we have is a
+  // guess. Nothing is replayed, shown or kept on a guess; Google speaks, as on a first viewing.
+  if (Date.now() - k.lastClockAt > 5000) {
+    if (k.covered || k.playing.size) { k.covered = false; k.coveredSince = 0; kvStopAll(); applyLiveSync(); lvState(true); }
+    if (!lvWs) connectLive();
+    kvSendKept(k, []);
+    return;
+  }
   const ranges = LV.backed(LV.allRanges(k.ranges), k.items); // heard AND a voice kept near: see backed()
   const cov = LV.covered(ranges, t);
   if (cov !== k.covered) {
@@ -904,6 +925,7 @@ function kvLost(u, k) {
 }
 
 async function kvStore(u, k) {
+  if (Date.now() - k.lastClockAt > 5000) { k.prev = null; return; } // no clock: where it belongs is a guess; played, not kept
   const p = LV.place(u, { onsets: k.onsets, lagMs: lvLagMs, hist: k.hist, prev: k.prev });
   const last = u.pieces[u.pieces.length - 1];
   k.prev = p ? { cut: u.cut, endWall: last.wall, v: p.v, ms: u.ms, base: p.base } : null;
