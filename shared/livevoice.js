@@ -69,6 +69,7 @@
       },
       text(t) { if (cur && t) cur.text = t; }, // the voice's words so far, for the line shown on replay
       open: () => !!cur,
+      since: () => (cur ? cur.firstWall : 0), // when the open utterance's voice began, or 0
       flush: close,
     };
   }
@@ -303,11 +304,26 @@
   // (with 2.5 s of slack: the words can trail the voice) and its end. A sentence belongs to one line only (the
   // first to claim it): pieces of one long turn sit back to back, and overlapping spans would make the next
   // piece replace the one before (mergeLines).
+  // A long stretch of voice (continuous speech is cut only every 15 s) is spoken over several lines: each line
+  // takes the part of it that sounded while its words came, and the next line takes the rest (u.takenTo). Before,
+  // the first line took the whole 15 s and the others found nothing and were dropped: the kept voice played with
+  // no words on the screen (operator, 2026-12-09: voice kept for 14-73 s, lines only for its last 15 s).
   function spanOf(placed, line) {
-    const hit = placed.filter((u) => !u.claimed && u.firstWall >= line.firstWall - 2500 && u.firstWall <= line.lastWall + 500);
-    if (!hit.length) return null;
-    for (const u of hit) u.claimed = true;
-    return { v: Math.min(...hit.map((u) => u.v)), end: Math.max(...hit.map((u) => u.v + u.ms)), base: hit[0].base };
+    const a = line.firstWall, b = Math.max(line.lastWall || 0, a);
+    let v = Infinity, end = -Infinity, base = null;
+    for (const u of placed) {
+      const uEnd = u.firstWall + u.ms;
+      const fresh = !u.claimed && u.firstWall >= a - 2500 && u.firstWall <= b + 500;
+      const rest = !!u.claimed && u.takenTo != null && u.takenTo <= b + 500 && uEnd >= a - 2500;
+      if (!fresh && !rest) continue;
+      const from = fresh ? u.firstWall : u.takenTo;
+      const to = uEnd - b > 2500 ? Math.max(b, from + 500) : uEnd; // still sounding well after this line's last word
+      u.claimed = true; u.takenTo = to >= uEnd ? null : to;
+      v = Math.min(v, u.v + (from - u.firstWall)); end = Math.max(end, u.v + (to - u.firstWall));
+      if (base == null) base = u.base;
+    }
+    if (v === Infinity) return null;
+    return { v: Math.round(v), end: Math.round(end), base };
   }
   // Where to cut a growing turn into a kept piece (Google ends a turn only at a pause, and in a talk or a film
   // that can be minutes; a seek used to throw the whole turn away, so a rewind found no words). Cut after the

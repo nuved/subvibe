@@ -871,9 +871,12 @@ function kvLineDone(ready) {
 }
 function kvResolveLines(k) {
   if (!k.pendLines.length) return;
-  const now = wallNow();
+  const now = wallNow(), open = k.cut.since();
   k.pendLines = k.pendLines.filter((l) => {
     if (!l.ready && now - l.lastWall < 3000) return true; // its last sentence may still be closing
+    // The voice spoken with it is still going on (continuous speech closes only every 15 s) and is placed on the
+    // video when it closes: the line waits for that, or it would find no sentence and be dropped.
+    if (open && open <= l.lastWall + 500 && now - l.lastWall < 25000) return true;
     const span = LV.spanOf(k.placed, l);
     if (span && span.base === k.base) { k.lines = LV.mergeLines(k.lines, { v: span.v, end: span.end, text: l.text.slice(0, 1000), orig: (l.orig || "").slice(0, 1000) }); k.linesDirty = true; k.linesRev++; }
     return false;

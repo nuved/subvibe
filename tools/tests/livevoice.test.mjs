@@ -257,3 +257,23 @@ test("a few words do not replace the kept sentence they are a piece of", () => {
   assert.equal(L.fragmentOf(items, 148200, 5900), false, "the same sentence heard again replaces it");
   assert.equal(L.fragmentOf(items, 160000, 1800), false);
 });
+
+test("a long stretch of voice is shared by the lines spoken over it, back to back", () => {
+  // 15 s of voice from wall 10 000 at video 14 200, continued by 15 s more; the words come in pieces of about 6 s.
+  const placed = [{ firstWall: 10000, v: 14200, ms: 15000, base: "b" }, { firstWall: 25000, v: 29200, ms: 15000, base: "b" }];
+  const spans = [[11000, 16000], [16000, 22000], [22000, 28000], [28000, 41000]].map(([firstWall, lastWall]) => L.spanOf(placed, { firstWall, lastWall }));
+  assert.deepEqual(spans.map((x) => [x.v, x.end]), [[14200, 20200], [20200, 26200], [26200, 32200], [32200, 44200]]);
+  let lines = [];
+  spans.forEach((x, i) => { lines = L.mergeLines(lines, { ...x, text: "p" + i }); });
+  assert.deepEqual(lines.map((l) => l.text), ["p0", "p1", "p2", "p3"], "none replaces another");
+  assert.equal(L.spanOf(placed, { firstWall: 41000, lastWall: 43000 }), null, "nothing left to take");
+});
+
+test("the cutter says since when its open utterance has been speaking", () => {
+  const c = L.cutter();
+  assert.equal(c.since(), 0);
+  c.push({ voiced: true, ms: 100, wall: 5000 });
+  assert.equal(c.since(), 5000);
+  c.flush();
+  assert.equal(c.since(), 0);
+});
