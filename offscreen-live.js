@@ -470,11 +470,18 @@ function scheduleLiveAudio(b64, mime) {
     if (v >= 0x8000) v -= 0x10000;
     f[i] = v / 0x8000;
   }
+  let voiced; { let e = 0; for (let i = 0; i < f.length; i += 8) e += f[i] * f[i]; voiced = Math.sqrt(e / Math.max(1, f.length / 8)) > 0.01; }
+  kvPiece(f, buf.duration * 1000, voiced);
+  // Silence is not queued behind voice still waiting to be heard. Google sends chunks all the time, silent ones
+  // when it has nothing to say, and each is played after the one before. While the video is paused the output
+  // stands still, so a pause of 30 s queued 30 s of silence: after play the voice came that much later than its
+  // words on the screen, and every pause added to it (operator, 2026-12-09: "no sound for a long time" after a
+  // stop; "subtitles ahead of the voice" after several). Dropping the silence lets the voice catch up at once.
+  if (!voiced && lvCursor - lvCtxOut.currentTime > 0.15) return;
   const src = lvCtxOut.createBufferSource();
   src.buffer = buf;
   src.connect(lvLiveGain);
   const at = Math.max(lvCtxOut.currentTime, lvCursor);
-  { let e = 0; for (let i = 0; i < f.length; i += 8) e += f[i] * f[i]; kvPiece(f, buf.duration * 1000, Math.sqrt(e / Math.max(1, f.length / 8)) > 0.01); }
   src.start(at);
   // The first VOICED chunk after a speech onset closes the measurement: onset → when it is heard.
   if (lvLag.onsetAt) {
