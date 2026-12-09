@@ -87,7 +87,8 @@ More of what it does
 • Film mode — a dubbing voice in your language for films that have
   subtitles, for the videos you would rather listen to
 • Bring your own key — nothing is billed by SubVibe; you pay your provider
-  directly, usually cents an hour
+  directly, usually cents an hour. Google's key for the live voice is free
+  and needs no card.
 • Sync dock for time-shifted live streams; recorded videos stay frame-exact
   automatically
 • Local library and cache — every translated video is saved on your device;
