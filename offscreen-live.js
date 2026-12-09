@@ -24,6 +24,22 @@ let lvSeekMuteUntil = 0;
 // contexts (the voice, and the original held back by the DelayNode) are suspended and the words held, and play
 // picks them up where they stopped.
 let lvVidPaused = false, lvHeldText = null;
+// What the tab's clock last said, apart from the hold itself: the hold follows the clock's CHANGES, so a hold
+// let go by lvTabSound stays let go until the video really pauses again.
+let lvClockPaused = false, lvLoudMs = 0;
+function lvClockSays(paused) {
+  if (paused === lvClockPaused) return;
+  lvClockPaused = paused;
+  lvHoldForPause(paused);
+}
+// While Live runs the tab's own sound is captured and reaches the speaker only through this page, so a hold that
+// is wrong is a silent tab. The tab's sound is the proof: a paused video makes none, and a second of it while we
+// hold means the clock is wrong or no longer coming (another player on the page, a tab that stopped reporting).
+function lvTabSound(f32) {
+  let e = 0; for (let i = 0; i < f32.length; i += 4) e += f32[i] * f32[i];
+  lvLoudMs = Math.sqrt(e / Math.max(1, f32.length / 4)) > 0.02 ? lvLoudMs + f32.length / 16 : 0;
+  if (lvVidPaused && lvLoudMs >= 1000) lvHoldForPause(false);
+}
 function lvHoldForPause(paused) {
   if (paused === lvVidPaused) return;
   lvVidPaused = paused;
@@ -385,6 +401,7 @@ function startLivePipe() {
   mute.gain.value = 0;
   // One block of 16 kHz float samples → PCM16 → the socket.
   const sendPcm = (f32) => {
+    lvTabSound(f32);
     if (kv && kv.covered) return; // the kept voice is playing: nothing goes to Google
     if (!lvWs || lvWs.readyState !== WebSocket.OPEN) return;
     const i16 = new Int16Array(f32.length);
@@ -425,7 +442,7 @@ function ensureOut() {
     // Belt and braces: a suspended context schedules silently forever.
     if (lvVidPaused) lvCtxOut.suspend().catch(() => {}); // made during a pause: waits like the rest
     else if (lvCtxOut.state === "suspended") lvCtxOut.resume().catch(() => {});
-    lvLiveGain = lvCtxOut.createGain();
+    lvLiveGain = lvCtxOut.createGain(); lvDucked = false;
     lvLiveGain.connect(lvCtxOut.destination);
   }
   return lvCtxOut;
@@ -453,11 +470,18 @@ function scheduleLiveAudio(b64, mime) {
     if (v >= 0x8000) v -= 0x10000;
     f[i] = v / 0x8000;
   }
+  let voiced; { let e = 0; for (let i = 0; i < f.length; i += 8) e += f[i] * f[i]; voiced = Math.sqrt(e / Math.max(1, f.length / 8)) > 0.01; }
+  kvPiece(f, buf.duration * 1000, voiced);
+  // Silence is not queued behind voice still waiting to be heard. Google sends chunks all the time, silent ones
+  // when it has nothing to say, and each is played after the one before. While the video is paused the output
+  // stands still, so a pause of 30 s queued 30 s of silence: after play the voice came that much later than its
+  // words on the screen, and every pause added to it (operator, 2026-12-09: "no sound for a long time" after a
+  // stop; "subtitles ahead of the voice" after several). Dropping the silence lets the voice catch up at once.
+  if (!voiced && lvCursor - lvCtxOut.currentTime > 0.15) return;
   const src = lvCtxOut.createBufferSource();
   src.buffer = buf;
   src.connect(lvLiveGain);
   const at = Math.max(lvCtxOut.currentTime, lvCursor);
-  { let e = 0; for (let i = 0; i < f.length; i += 8) e += f[i] * f[i]; kvPiece(f, buf.duration * 1000, Math.sqrt(e / Math.max(1, f.length / 8)) > 0.01); }
   src.start(at);
   // The first VOICED chunk after a speech onset closes the measurement: onset → when it is heard.
   if (lvLag.onsetAt) {
@@ -572,7 +596,7 @@ function liveStop(reason) {
   try { lvCtxOut && lvCtxOut.close(); } catch {}
   try { lvCtxPass && lvCtxPass.close(); } catch {}
   try { lvWs && lvWs.close(); } catch {}
-  lvVidPaused = false; lvHeldText = null;
+  lvVidPaused = false; lvHeldText = null; lvClockPaused = false; lvLoudMs = 0;
   lvCtxIn = lvSrc = lvProc = lvCtxOut = lvCtxPass = lvWs = lvDelay = lvLiveGain = lvPassGain = null;
   if (lvStream) { lvStream.getTracks().forEach((t) => t.stop()); lvStream = null; }
   if (wasRunning || reason === "stopped") lvState(false, reason === "idle" ? "Auto-stopped — 5 min with no audio to translate. Press Start to resume." : null);
@@ -598,7 +622,7 @@ function kvBegin() {
     placed: [], line: null, pendLines: [], lines: [], linesDirty: false, linesRev: 0, keptSig: "", outFrom: 0, origFrom: 0,
     shift: 0, covered: false, coveredSince: 0, rec: false, epoch: -1, paused: true, tick: 0, putQ: Promise.resolve(),
   };
-  kv.tick = setInterval(kvDecide, 100);
+  kv.tick = setInterval(() => { kvDuck(); kvDecide(); }, 100);
 }
 
 function kvEnd() {
@@ -621,12 +645,26 @@ function kvStats() {
 
 // The tab's clock (content/common.js liveClockSend), twice a second and on play/pause/seek/rate.
 function kvClock(m) {
-  if (!kv || kv.off || !lvRunning) return;
+  if (!kv || !lvRunning) return;
+  // A live stream has no timeline to keep a voice on: today's Live. But a video that is only loading can look
+  // live for a moment (no length yet), and that used to switch the kept voice off for the whole session, with the
+  // tab left showing the lines of the video before: Live's voice and no words (operator, 2026-12-09, going from
+  // a Short to a video). So: live for 2 s before it counts, the tab is told, and 3 s of "not live" brings it back.
   if (m.live) {
-    // A live stream has no timeline to keep a voice on: today's Live.
-    kv.off = true; kv.covered = false; kvStopAll(); applyLiveSync();
+    kv.notLiveSince = 0;
+    if (kv.off) return;
+    if (!kv.liveSince) kv.liveSince = Date.now();
+    if (Date.now() - kv.liveSince < 2000) return;
+    kv.off = true; kv.covered = false; kvStopAll(); applyLiveSync(); kvSendKept(kv, []);
+    lvClockSays(false); // no clock is read from here on: nothing may stay held
     if (!lvWs) connectLive();
     return;
+  }
+  kv.liveSince = 0;
+  if (kv.off) {
+    if (!kv.notLiveSince) kv.notLiveSince = Date.now();
+    if (Date.now() - kv.notLiveSince < 3000) return;
+    kv.off = false; kv.notLiveSince = 0; kv.base = null; kv.hist = []; kv.epoch = -1; kv.paused = true; // as a new video: loaded below
   }
   kv.lastClockAt = Date.now();
   if (m.base !== kv.base) kvLoad(String(m.base || ""));
@@ -637,7 +675,7 @@ function kvClock(m) {
   const wall = Math.abs(wallNow() - +m.wall) > 250 ? wallNow() - 5 : +m.wall;
   const s = LV.ingest(kv.hist, { wall, videoMs: +m.videoMs, rate: +m.rate || 1, paused: !!m.paused, base: kv.base, rec: kv.rec }, wallNow());
   if (s.epoch !== kv.epoch && kv.epoch >= 0) kvSeeked(); // not the first clock of the session
-  if (m.vid !== false) lvHoldForPause(!!s.paused); // no video found on the page: never hold the voice for it
+  lvClockSays(m.vid !== false && !!s.paused); // no video found on the page: never hold the voice for it, and let go of a hold
   if (s.epoch !== kv.epoch || s.paused !== kv.paused) { kv.epoch = s.epoch; kv.paused = s.paused; kvStopAll(); }
   for (const p of kv.playing.values()) { try { p.src.playbackRate.value = s.rate; } catch {} }
   kvDecide();
@@ -681,7 +719,15 @@ function kvDecide() {
   if (!k || k.off || !lvRunning || !k.loaded || !k.hist.length) return;
   const now = wallNow(), s = LV.sampleAt(k.hist, now), t = LV.videoAt(k.hist, now);
   if (!s || t == null) return;
-  const ranges = LV.allRanges(k.ranges);
+  // The tab has not said for 5 s where the video is (it does twice a second, paused or not): what we have is a
+  // guess. Nothing is replayed, shown or kept on a guess; Google speaks, as on a first viewing.
+  if (Date.now() - k.lastClockAt > 5000) {
+    if (k.covered || k.playing.size) { k.covered = false; k.coveredSince = 0; kvStopAll(); applyLiveSync(); lvState(true); }
+    if (!lvWs) connectLive();
+    kvSendKept(k, []);
+    return;
+  }
+  const ranges = LV.backed(LV.allRanges(k.ranges), k.items); // heard AND a voice kept near: see backed()
   const cov = LV.covered(ranges, t);
   if (cov !== k.covered) {
     k.covered = cov; k.coveredSince = cov ? Date.now() : 0;
@@ -690,9 +736,12 @@ function kvDecide() {
   }
   const rec = !cov && !!(lvWs && lvWs.readyState === WebSocket.OPEN && lvOpened);
   if (rec !== k.rec) { k.rec = rec; LV.ingest(k.hist, { ...s, wall: now, videoMs: t, rec }, now); }
-  if (!cov && !lvWs) connectLive(); // a part never heard: Google again (one handshake, about a second)
+  // A part not kept, now or within 3 s: Google again. The handshake takes about a second, so it starts ahead:
+  // the first words of that part are heard too.
+  const ahead = LV.covered(ranges, t + 3000 * (s.rate || 1));
+  if ((!cov || !ahead) && !lvWs) connectLive();
   // Covered for a while with a session open: close it, so a second viewing really talks to nobody.
-  if (cov && lvWs && lvOpened && Date.now() - k.coveredSince > 20000 && lvWs.readyState === WebSocket.OPEN) { try { lvWs.close(1000, "kept voice"); } catch {} }
+  if (cov && ahead && lvWs && lvOpened && Date.now() - k.coveredSince > 20000 && lvWs.readyState === WebSocket.OPEN) { try { lvWs.close(1000, "kept voice"); } catch {} }
   kvResolveLines(k);
   if (LV.growRange(k.ranges, k.hist, now, lvLagMs)) {
     if (k.ranges.open && k.ranges.open.base !== k.base) k.ranges.open = null;
@@ -721,17 +770,24 @@ function kvReplay(t, rate, ranges) {
     src.buffer = rec.buf;
     src.playbackRate.value = rate;
     src.connect(ctx.destination);
-    const inS = Math.max(0, (d.at - t) / rate / 1000), off = d.offsetMs / 1000;
+    const off = d.offsetMs / 1000;
     if (off >= rec.buf.duration) continue;
-    src.start(ctx.currentTime + inS, off);
+    // One voice at a time. Each sentence is kept at the moment its speech began, and a translation is often longer
+    // than the time to the next sentence, so two kept sentences can overlap (operator, 2026-12-09: "two voices at
+    // the beginning"; 0.1-9.9 s and 6.4-21.4 s). Live never did that: it spoke one after the other. So does the
+    // replay: a sentence waits for the one before it to end.
+    // Live's own voice counts too: what Google is still saying about a part that was not kept is heard out.
+    let busy = lvCursor > ctx.currentTime ? lvCursor : 0; for (const p of k.playing.values()) busy = Math.max(busy, p.end || 0);
+    const startAt = Math.max(ctx.currentTime + Math.max(0, (d.at - t) / rate / 1000), busy), inS = startAt - ctx.currentTime;
+    src.start(startAt, off);
     k.started.add(key + "@" + k.round);
-    k.playing.set(key, { src });
+    k.playing.set(key, { src, start: startAt, end: startAt + (rec.buf.duration - off) / rate });
     lvLastActivityAt = Date.now(); // a replay is not idle
-    if (lvLiveGain) lvLiveGain.gain.setTargetAtTime(0, ctx.currentTime + inS, 0.05); // Live's own voice steps aside
+    // Live's own voice steps aside while this sounds: kvDuck, from what is sounding now, not from a timer set here.
     src.onended = () => {
       if (kv !== k) return;
       k.playing.delete(key);
-      if (!k.playing.size && lvLiveGain && lvCtxOut) lvLiveGain.gain.setTargetAtTime(1, lvCtxOut.currentTime, 0.1);
+      kvDuck();
     };
   }
 }
@@ -757,7 +813,29 @@ function kvStopAll() {
   for (const p of k.playing.values()) { try { p.src.onended = null; p.src.stop(); } catch {} }
   k.playing.clear();
   k.round++; // what was cut off may start again (from where the video now is)
-  if (lvLiveGain && lvCtxOut) lvLiveGain.gain.setTargetAtTime(1, lvCtxOut.currentTime, 0.1);
+  kvDuck();
+}
+
+// Live's own voice is turned down while a kept sentence sounds, and only then. It used to be turned down by a
+// change set on the audio clock for the moment the kept sentence would start, and turned up again when that
+// sentence ended. A pause or a seek in between stopped the sentence (so it never "ended") after turning the
+// voice up, and then the change still waiting on the clock turned it down, with nothing left to turn it up: Live
+// went on, its words showed, and no voice was heard until the next kept sentence happened to end (operator,
+// 2026-12-09, recorder: four pauses in ten seconds, then gain 0 with nothing playing for over a minute; the
+// store's 1330.6 has the same, in a narrower window). Now the volume is set from what is sounding at this
+// moment, ten times a second and at every start and stop; nothing is left waiting on the clock.
+let lvDucked = false;
+function kvDuck() {
+  if (!lvLiveGain || !lvCtxOut) { lvDucked = false; return; }
+  const now = lvCtxOut.currentTime;
+  let sounding = false;
+  if (kv) for (const p of kv.playing.values()) if ((p.start || 0) <= now + 0.12) { sounding = true; break; }
+  if (sounding === lvDucked) return;
+  lvDucked = sounding;
+  // Every change first clears whatever was set before it, so no earlier change can come after a later one.
+  const g = lvLiveGain.gain;
+  try { g.cancelScheduledValues(0); } catch {}
+  g.setTargetAtTime(sounding ? 0 : 1, now, sounding ? 0.05 : 0.1);
 }
 
 async function kvFetch(keys) {
@@ -843,20 +921,38 @@ function kvLineDone(ready) {
 }
 function kvResolveLines(k) {
   if (!k.pendLines.length) return;
-  const now = wallNow();
+  const now = wallNow(), open = k.cut.since();
   k.pendLines = k.pendLines.filter((l) => {
     if (!l.ready && now - l.lastWall < 3000) return true; // its last sentence may still be closing
+    // The voice spoken with it is still going on (continuous speech closes only every 15 s) and is placed on the
+    // video when it closes: the line waits for that, or it would find no sentence and be dropped.
+    if (open && open <= l.lastWall + 500 && now - l.lastWall < 25000) return true;
     const span = LV.spanOf(k.placed, l);
     if (span && span.base === k.base) { k.lines = LV.mergeLines(k.lines, { v: span.v, end: span.end, text: l.text.slice(0, 1000), orig: (l.orig || "").slice(0, 1000) }); k.linesDirty = true; k.linesRev++; }
     return false;
   });
 }
 
+// A sentence that was spoken and can't be kept: its part of the video is taken out of the heard ranges, so a
+// replay asks Google again and does not play silence under the kept line. The part: from where the video was
+// one lag (and a margin) before its first voice, to where it was at its last.
+function kvLost(u, k) {
+  if (kv !== k || !k.hist.length) return;
+  const last = u.pieces[u.pieces.length - 1];
+  let a = LV.videoAt(k.hist, u.firstWall - Math.max(lvLagMs || 0, 1500) - 1500);
+  const b = LV.videoAt(k.hist, last.wall);
+  if (a == null) a = k.hist[0].videoMs;
+  if (b == null || !(b > a) || b - a > 60000) return; // a seek in between: no part to name
+  if (LV.punch(k.ranges, a, b)) k.rangesDirty = true;
+}
+
 async function kvStore(u, k) {
+  if (Date.now() - k.lastClockAt > 5000) { k.prev = null; return; } // no clock: where it belongs is a guess; played, not kept
   const p = LV.place(u, { onsets: k.onsets, lagMs: lvLagMs, hist: k.hist, prev: k.prev });
   const last = u.pieces[u.pieces.length - 1];
   k.prev = p ? { cut: u.cut, endWall: last.wall, v: p.v, ms: u.ms, base: p.base } : null;
-  if (!p || !p.base || u.ms < 250) return; // a sentence we can't place is played, not kept
+  if (!p || !p.base || u.ms < 250) { if (u.ms >= 250) kvLost(u, k); return; } // a sentence we can't place is played, not kept
+  if (k.base === p.base && LV.fragmentOf(k.items, p.v, u.ms)) return; // a few words on a kept sentence: the sentence stays
   k.placed.push({ firstWall: u.firstWall, v: p.v, ms: u.ms, base: p.base });
   while (k.placed.length && k.placed[0].firstWall < wallNow() - 60000) k.placed.shift();
   const n = u.pieces.reduce((a, x) => a + x.f.length, 0), f32 = new Float32Array(n);
@@ -864,7 +960,7 @@ async function kvStore(u, k) {
   const target = k.target;
   const key = LV.keyOf(p.base, target, p.v);
   let enc;
-  try { enc = await kvEncode(f32); } catch (e) { console.warn("[SubVibe live] encode", e && e.message); return; }
+  try { enc = await kvEncode(f32); } catch (e) { console.warn("[SubVibe live] encode", e && e.message); kvLost(u, k); return; }
   const val = { ...enc, ms: Math.round(n / 24), v: p.v, how: p.how, text: String(u.text || "").slice(0, 400), createdAt: new Date().toISOString() };
   const sameVideo = k.base === p.base;
   const drops = sameVideo ? LV.replaced(k.items, p.v, val.ms).map((it) => it.key).filter((x) => x !== key) : [];

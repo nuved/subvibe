@@ -69,6 +69,7 @@
       },
       text(t) { if (cur && t) cur.text = t; }, // the voice's words so far, for the line shown on replay
       open: () => !!cur,
+      since: () => (cur ? cur.firstWall : 0), // when the open utterance's voice began, or 0
       flush: close,
     };
   }
@@ -130,6 +131,48 @@
     return true;
   }
   const allRanges = (state) => mergeRanges(state.done.concat(state.open ? [state.open] : []));
+  // The heard ranges that have a kept voice near. A range says "the session was open while this played"; a sentence
+  // is kept only when it could be placed on the video. A part heard with nothing kept (music under the speech
+  // leaves no onset to place by, or the voice never came) was replayed as silence, every time, because a covered
+  // part is not sent to Google again (operator, 2026-12-09: "kept voice" on the panel and no sound). Such a part
+  // is not covered: Google speaks it again.
+  // Sentences up to GAP_KEPT_MS apart are one stretch (a speaker's pause). A longer gap is taken for a sentence
+  // that was not kept, and is not covered from the moment the sentence before it ends: Google has to hear that
+  // speech from its start (seen 2026-12-09: 15 s kept, 5.9 s of nothing, the next kept; a margin each side left
+  // most of it silent). A stretch begins LEAD_KEPT_MS before its first sentence.
+  const GAP_KEPT_MS = 2500, LEAD_KEPT_MS = 300;
+  function backed(ranges, items, gapMs) {
+    const gap = gapMs != null ? gapMs : GAP_KEPT_MS;
+    const its = (items || []).map((it) => ({ from: it.v, to: it.v + (it.ms || 0) })).sort((x, y) => x.from - y.from);
+    const near = [];
+    for (const x of its) {
+      const l = near[near.length - 1];
+      if (l && x.from <= l.to + gap) l.to = Math.max(l.to, x.to); else near.push({ from: x.from - LEAD_KEPT_MS, to: x.to });
+    }
+    const out = [];
+    for (const r of ranges) for (const n of near) { const from = Math.max(r.from, n.from), to = Math.min(r.to, n.to); if (to > from) out.push({ from, to }); }
+    return out;
+  }
+  // Takes [from, to] out of the heard ranges: a sentence spoken there could not be kept. True when something changed.
+  function punch(state, from, to) {
+    if (!(to > from)) return false;
+    let changed = false;
+    const done = [];
+    for (const r of state.done) {
+      if (r.to <= from || r.from >= to) { done.push(r); continue; }
+      changed = true;
+      if (r.from < from) done.push({ from: r.from, to: from });
+      if (r.to > to) done.push({ from: to, to: r.to });
+    }
+    state.done = done;
+    const o = state.open;
+    if (o && o.to > from && o.from < to) {
+      changed = true;
+      if (o.from < from) state.done = mergeRanges(state.done.concat({ from: o.from, to: from }));
+      o.from = Math.max(o.from, to); o.to = Math.max(o.to, o.from);
+    }
+    return changed;
+  }
   function covered(ranges, t) {
     for (const r of ranges) if (t >= r.from && t < r.to - COVER_EDGE_MS) return true;
     return false;
@@ -155,6 +198,10 @@
   const keyOf = (base, target, v) => `${prefix(base, target)}#${Math.max(0, Math.round(v))}`;
   const vOfKey = (k) => { const m = /#(\d+)$/.exec(String(k || "")); return m ? +m[1] : null; };
   // Kept utterances a new one replaces: the same speech heard again lands within 1.5 s of the old start.
+  // A fragment must not replace the sentence it is a piece of: leaving a kept part, Google hears the speech from
+  // its middle and answers with a few words, which land on a kept sentence several times as long (seen 2026-12-09:
+  // 1.8 s took the place of 6.3 s, and left a hole). True when such a sentence is kept where the new one lands.
+  const fragmentOf = (items, v, ms) => items.some((it) => Math.abs(it.v - v) < 1500 && it.ms >= 2 * ms);
   const replaced = (items, v, ms) => items.filter((it) => Math.abs(it.v - v) < 1500 || (it.v > v && it.v < v + ms - 300));
 
   // ── the voice's words on replay ──────────────────────────────────────────────────────────
@@ -257,11 +304,26 @@
   // (with 2.5 s of slack: the words can trail the voice) and its end. A sentence belongs to one line only (the
   // first to claim it): pieces of one long turn sit back to back, and overlapping spans would make the next
   // piece replace the one before (mergeLines).
+  // A long stretch of voice (continuous speech is cut only every 15 s) is spoken over several lines: each line
+  // takes the part of it that sounded while its words came, and the next line takes the rest (u.takenTo). Before,
+  // the first line took the whole 15 s and the others found nothing and were dropped: the kept voice played with
+  // no words on the screen (operator, 2026-12-09: voice kept for 14-73 s, lines only for its last 15 s).
   function spanOf(placed, line) {
-    const hit = placed.filter((u) => !u.claimed && u.firstWall >= line.firstWall - 2500 && u.firstWall <= line.lastWall + 500);
-    if (!hit.length) return null;
-    for (const u of hit) u.claimed = true;
-    return { v: Math.min(...hit.map((u) => u.v)), end: Math.max(...hit.map((u) => u.v + u.ms)), base: hit[0].base };
+    const a = line.firstWall, b = Math.max(line.lastWall || 0, a);
+    let v = Infinity, end = -Infinity, base = null;
+    for (const u of placed) {
+      const uEnd = u.firstWall + u.ms;
+      const fresh = !u.claimed && u.firstWall >= a - 2500 && u.firstWall <= b + 500;
+      const rest = !!u.claimed && u.takenTo != null && u.takenTo <= b + 500 && uEnd >= a - 2500;
+      if (!fresh && !rest) continue;
+      const from = fresh ? u.firstWall : u.takenTo;
+      const to = uEnd - b > 2500 ? Math.max(b, from + 500) : uEnd; // still sounding well after this line's last word
+      u.claimed = true; u.takenTo = to >= uEnd ? null : to;
+      v = Math.min(v, u.v + (from - u.firstWall)); end = Math.max(end, u.v + (to - u.firstWall));
+      if (base == null) base = u.base;
+    }
+    if (v === Infinity) return null;
+    return { v: Math.round(v), end: Math.round(end), base };
   }
   // Where to cut a growing turn into a kept piece (Google ends a turn only at a pause, and in a talk or a film
   // that can be minutes; a seek used to throw the whole turn away, so a rewind found no words). Cut after the
@@ -293,5 +355,5 @@
   // A new line replaces kept lines it overlaps (the same speech heard again).
   const mergeLines = (lines, l) => lines.filter((x) => x.end <= l.v || x.v >= l.end).concat(l).sort((a, b) => a.v - b.v);
 
-  g.SV_LIVEVOICE = { pages, cutAt, cuesOf, spanOf, pieceCut, mergeLines, SEEK_JUMP_MS, GAP_MS, COVER_EDGE_MS, SHIFT_MAX_S, predict, ingest, sampleAt, videoAt, cutter, pair, place, mergeRanges, growRange, allRanges, covered, inRanges, due, clampShift, prefix, keyOf, vOfKey, replaced };
+  g.SV_LIVEVOICE = { pages, cutAt, cuesOf, spanOf, pieceCut, mergeLines, SEEK_JUMP_MS, GAP_MS, COVER_EDGE_MS, SHIFT_MAX_S, predict, ingest, sampleAt, videoAt, cutter, pair, place, mergeRanges, growRange, allRanges, backed, punch, covered, inRanges, due, clampShift, prefix, keyOf, vOfKey, replaced, fragmentOf };
 })(globalThis);

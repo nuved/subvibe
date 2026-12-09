@@ -49,16 +49,23 @@ no tracking. Translated videos are cached on your device, so replays are free.
 
 New in this version
 
-• The live voice stays in sync on a second viewing: SubVibe keeps the
-  translated voice on your device, tied to the video's time, and plays it
-  right on the picture when you rewind or watch again, with no connection
-  and no cost
-• Earlier / Later moves the voice and its words together, remembered for
-  each video
-• On replay the voice's words are real subtitles: on time, in your style,
-  with the word highlight
-• Pausing the video holds the voice and the line; long speeches are kept
-  whole
+• The live voice now stays in sync when you watch again. SubVibe keeps the
+  translated voice on your device, tied to the video's time: rewind, or play
+  the video a second time, and the voice starts with the speaker, with no
+  lag and no cost.
+• Earlier / Later buttons move the voice and its words together, remembered
+  for each video.
+• On the first viewing a small delay remains, as with any live interpreter.
+• Pausing the video holds the voice and the line until you press play; long
+  speeches are kept whole.
+
+Fixed in this version
+
+• Words on the video and no voice after pausing or jumping, sometimes for
+  minutes
+• The voice falling behind its words after every pause
+• Parts that replayed with no voice, or with a voice and no words
+• Two voices speaking at once at the start of some videos
 
 Two ways to follow a video
 
@@ -105,10 +112,37 @@ Open source: every file of this extension can be checked against the public
 code on GitHub (nuved/subvibe) with one command, so you know you run exactly
 what is published there.
 
-Made with care by an independent developer. Version numbers honor the maker's
-father — that's why they start at 1330.
+Made with care by an independent developer.
 
 ---
+
+## Replies to reviews (2026-12-06 drafts)
+
+Pierre Denis (review of Oct 1, 2026: the live voice lags, no sync adjustment). Send once 1330.6
+is live on the store:
+
+> Thank you, Pierre, this was exactly the right thing to ask for. Version 1330.6 keeps the translated
+> voice on your device, tied to the video's time: rewind or watch again and it plays in sync with the
+> picture, with no lag. It also adds Earlier / Later buttons to move the voice, remembered per video.
+> On the first viewing a small delay stays, as with any live interpreter. Let me know how it works for you.
+
+Aryan Moradi: "Thank you, Aryan! Glad it's fast for you."
+
+Masoud Soroush: "Thanks, Masoud, that's lovely to hear."
+
+Mohammadreza A. Fard: "Thank you! Learning a language with real videos is exactly what SubVibe is for.
+Try the word highlight and showing both lines at once, the original above your language."
+
+## Rejected wording (keep it out of the description)
+
+2026-12-09, operator: the store counts anything that is not about what the extension does as spam.
+So no apology and no story in the description; the "Fixed in this version" list states the fixes
+only. The apology is in the GitHub release notes (docs/releases/v1330.7.0.md).
+
+2026-12-06, 1330.6 rejected as "Keyword Spam" (reference Yellow Argon), quoting the line
+"Version numbers honor the maker's father — that's why they start at 1330." The store counts text
+that doesn't describe what the extension does as irrelevant keywords. The tribute stays in the
+README and the popup's version line, never in the store description.
 
 ## Screenshots (dashboard order — store max 5)
 

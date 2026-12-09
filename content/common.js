@@ -4119,6 +4119,14 @@
       const big = tOn && (settings.bigLine === "tr" || !oOn) ? rt : oOn ? ro : rt;
       ro.classList.toggle("sv-anchored", oOn && (ro === big || ro.dir === big.dir));
       rt.classList.toggle("sv-anchored", tOn && (rt === big || rt.dir === big.dir));
+      // The small line when it reads the other way: it ends at the edge the big line starts from, so the two
+      // share one edge. That edge is 15 em of the BIG line from the centre; in px, since the small line's em differs.
+      const small = big === ro ? rt : ro, pair = oOn && tOn && small.dir !== big.dir;
+      for (const r of [ro, rt]) { r.classList.remove("sv-pair-right", "sv-pair-left"); r.style.removeProperty("--sv-pair-col"); }
+      if (pair) {
+        small.classList.add(big.dir === "rtl" ? "sv-pair-right" : "sv-pair-left");
+        small.style.setProperty("--sv-pair-col", (15 * (parseFloat(getComputedStyle(big).fontSize) || 20)).toFixed(1) + "px");
+      }
     }
     // Nothing new arrives for a moment and words are still waiting: turn the row so they are not lost.
     clearTimeout(liveFitT);
@@ -4498,8 +4506,8 @@
     if (msg.type === "AUDIO_CUE") onAudioCue(msg.text);
     else if (msg.type === "AUDIO_STOP") stopAudio();
     else if (msg.type === "AUDIO_ERROR") setStatus("Audio: " + msg.error, true);
-    else if (msg.type === "LIVE_LINE") { if (!liveVoiceOnly) liveShow(msg.original, msg.translated); }
-    else if (msg.type === "LIVE_KEPT") onLiveKept(msg);
+    else if (msg.type === "LIVE_LINE") { liveClockStart(); if (!liveVoiceOnly) liveShow(msg.original, msg.translated); } // Live is running: it needs this tab's clock
+    else if (msg.type === "LIVE_KEPT") { liveClockStart(); onLiveKept(msg); }
     else if (msg.type === "LIVE_STATE") {
       if (msg.running) {
         // Perfect-sync already on stage → keep it (text + karaoke) and let the
@@ -4602,6 +4610,7 @@
     const clip = currentClipId();
     if (clip !== lastClip) {
       lastClip = clip; lastClipChangeAt = performance.now();
+      liveKeptStop(); // another video: the kept lines of the one before are not its lines (the capture page sends this one's)
       // A file already held FOR this clip (it landed in the second before this tick) stays — dropping it
       // left Netflix in line-by-line scrape with no board until a refresh. Track picks never carry over.
       if (interceptedClipId !== clip) dropInterceptedCues(); else { userTrackPick = null; nativeCueTrack = null; }
