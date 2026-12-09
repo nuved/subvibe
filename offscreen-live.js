@@ -708,9 +708,12 @@ function kvDecide() {
   }
   const rec = !cov && !!(lvWs && lvWs.readyState === WebSocket.OPEN && lvOpened);
   if (rec !== k.rec) { k.rec = rec; LV.ingest(k.hist, { ...s, wall: now, videoMs: t, rec }, now); }
-  if (!cov && !lvWs) connectLive(); // a part never heard: Google again (one handshake, about a second)
+  // A part not kept, now or within 3 s: Google again. The handshake takes about a second, so it starts ahead:
+  // the first words of that part are heard too.
+  const ahead = LV.covered(ranges, t + 3000 * (s.rate || 1));
+  if ((!cov || !ahead) && !lvWs) connectLive();
   // Covered for a while with a session open: close it, so a second viewing really talks to nobody.
-  if (cov && lvWs && lvOpened && Date.now() - k.coveredSince > 20000 && lvWs.readyState === WebSocket.OPEN) { try { lvWs.close(1000, "kept voice"); } catch {} }
+  if (cov && ahead && lvWs && lvOpened && Date.now() - k.coveredSince > 20000 && lvWs.readyState === WebSocket.OPEN) { try { lvWs.close(1000, "kept voice"); } catch {} }
   kvResolveLines(k);
   if (LV.growRange(k.ranges, k.hist, now, lvLagMs)) {
     if (k.ranges.open && k.ranges.open.base !== k.base) k.ranges.open = null;
@@ -745,7 +748,8 @@ function kvReplay(t, rate, ranges) {
     // than the time to the next sentence, so two kept sentences can overlap (operator, 2026-12-09: "two voices at
     // the beginning"; 0.1-9.9 s and 6.4-21.4 s). Live never did that: it spoke one after the other. So does the
     // replay: a sentence waits for the one before it to end.
-    let busy = 0; for (const p of k.playing.values()) busy = Math.max(busy, p.end || 0);
+    // Live's own voice counts too: what Google is still saying about a part that was not kept is heard out.
+    let busy = lvCursor > ctx.currentTime ? lvCursor : 0; for (const p of k.playing.values()) busy = Math.max(busy, p.end || 0);
     const startAt = Math.max(ctx.currentTime + Math.max(0, (d.at - t) / rate / 1000), busy), inS = startAt - ctx.currentTime;
     src.start(startAt, off);
     k.started.add(key + "@" + k.round);

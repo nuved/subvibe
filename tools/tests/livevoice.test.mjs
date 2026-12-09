@@ -230,13 +230,14 @@ test("pieces of one turn sit back to back: a sentence goes to one piece only", (
 test("a heard part with no kept voice near is not covered: Google speaks it again", () => {
   const ranges = [{ from: 0, to: 60000 }];
   assert.deepEqual(L.backed(ranges, []), [], "nothing kept: nothing covered");
-  const b = L.backed(ranges, [{ v: 10000, ms: 2000 }, { v: 15500, ms: 2000 }, { v: 40000, ms: 1000 }]);
-  assert.deepEqual(b, [{ from: 8000, to: 19500 }, { from: 38000, to: 43000 }], "a 3.5 s pause between two sentences is one stretch");
-  assert.equal(L.covered(b, 12000), true);
-  assert.equal(L.covered(b, 28000), false, "20 s with no sentence kept");
+  const b = L.backed(ranges, [{ v: 10000, ms: 2000 }, { v: 14000, ms: 2000 }, { v: 40000, ms: 1000 }]);
+  assert.deepEqual(b, [{ from: 9700, to: 16000 }, { from: 39700, to: 41000 }], "a 2 s pause between two sentences is one stretch");
+  assert.equal(L.covered(b, 12500), true);
+  assert.equal(L.covered(b, 28000), false, "no sentence kept there");
   const hole = L.backed([{ from: 96000, to: 152000 }], [{ v: 118000, ms: 15000 }, { v: 138700, ms: 12300 }]);
-  assert.equal(L.covered(hole, 135600), false, "15 s kept, 5.7 s of nothing, the next kept: the hole goes to Google");
   assert.equal(L.covered(hole, 125000), true);
+  for (const t of [133000, 135600, 138000]) assert.equal(L.covered(hole, t), false, "15 s kept, 5.9 s of nothing, the next kept: all of the hole goes to Google");
+  assert.equal(L.covered(hole, 139000), true);
   assert.deepEqual(L.backed([{ from: 11000, to: 12000 }], [{ v: 10000, ms: 2000 }]), [{ from: 11000, to: 12000 }], "never wider than what was heard");
 });
 

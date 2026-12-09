@@ -34,6 +34,7 @@ try {
     kvBegin();
     out.codec = await __svLiveVoice.seed(base, "fa", 10000, 1.0, 440);
     await __svLiveVoice.seed(base, "fa", 12000, 0.8, 660);
+    await __svLiveVoice.seed(base, "fa", 14000, 1.0, 550); await __svLiveVoice.seed(base, "fa", 16000, 1.0, 550); // the kept part goes on: 9.7-17 s
     await __svLiveVoice.seedRange(base, "fa", 0, 20000);
     const words = Array.from({ length: 30 }, (_, i) => "word" + i).join(" "); // three pages of about 90 characters
     await __svLiveVoice.seedLine(base, "fa", 10000, 12800, words, "Und weißt du, was mir gerade einfällt?");
@@ -59,7 +60,7 @@ try {
         await sleep(250);
       }
     }
-    await play(8000, 5500);              // through both sentences
+    await play(9800, 2000);              // through both sentences, inside the kept part
     out.a = { starts: out.starts.splice(0), connects: out.connects, covered: kv.covered, texts: out.texts.splice(0), kept: out.kept.splice(0) };
     await play(10600, 900);              // seek into the first sentence: it starts 600 ms in
     out.b = { starts: out.starts.splice(0), muteLeft: lvSeekMuteUntil - Date.now() };

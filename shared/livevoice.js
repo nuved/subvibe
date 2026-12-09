@@ -135,12 +135,19 @@
   // leaves no onset to place by, or the voice never came) was replayed as silence, every time, because a covered
   // part is not sent to Google again (operator, 2026-12-09: "kept voice" on the panel and no sound). Such a part
   // is not covered: Google speaks it again.
-  // 2 s each side: sentences up to 4 s apart count as one stretch (a speaker's pause); a longer hole between two
-  // kept sentences is a sentence that was not kept (seen 2026-12-09: 15 s kept, 6 s of nothing, the next kept).
-  const BACK_MS = 2000;
-  function backed(ranges, items, padMs) {
-    const pad = padMs != null ? padMs : BACK_MS;
-    const near = mergeRanges((items || []).map((it) => ({ from: it.v - pad, to: it.v + (it.ms || 0) + pad })));
+  // Sentences up to GAP_KEPT_MS apart are one stretch (a speaker's pause). A longer gap is taken for a sentence
+  // that was not kept, and is not covered from the moment the sentence before it ends: Google has to hear that
+  // speech from its start (seen 2026-12-09: 15 s kept, 5.9 s of nothing, the next kept; a margin each side left
+  // most of it silent). A stretch begins LEAD_KEPT_MS before its first sentence.
+  const GAP_KEPT_MS = 2500, LEAD_KEPT_MS = 300;
+  function backed(ranges, items, gapMs) {
+    const gap = gapMs != null ? gapMs : GAP_KEPT_MS;
+    const its = (items || []).map((it) => ({ from: it.v, to: it.v + (it.ms || 0) })).sort((x, y) => x.from - y.from);
+    const near = [];
+    for (const x of its) {
+      const l = near[near.length - 1];
+      if (l && x.from <= l.to + gap) l.to = Math.max(l.to, x.to); else near.push({ from: x.from - LEAD_KEPT_MS, to: x.to });
+    }
     const out = [];
     for (const r of ranges) for (const n of near) { const from = Math.max(r.from, n.from), to = Math.min(r.to, n.to); if (to > from) out.push({ from, to }); }
     return out;
