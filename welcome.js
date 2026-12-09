@@ -12,7 +12,7 @@ const PROVIDERS = {
   // how: what an empty card says, for someone who has never made a key
   openai: { store: "apiKey", msg: "VERIFY_KEY", works: "Works: subtitles will be translated with this key.", how: "Get a key opens OpenAI: sign in, create a secret key, copy it, paste it here." },
   claude: { store: "anthropicKey", msg: "VERIFY_ANTHROPIC", works: "Works: subtitles will be translated with this key.", how: "Get a key opens Anthropic's console: create a key, copy it, paste it here." },
-  gemini: { store: "geminiKey", msg: "VERIFY_GEMINI", works: "Works: Live voice is ready.", how: "Get a key opens Google AI Studio: sign in with a Google account, create a key, paste it here." },
+  gemini: { store: "geminiKey", msg: "VERIFY_GEMINI", works: "Works: Live voice is ready.", how: "Get a key opens Google AI Studio: sign in with your Google account, create a key, paste it here. The key is free and you need no card. Google lets you use the live voice for free up to a certain amount. If you turn on billing at Google, it costs about 4 cents a minute." },
 };
 let chosen = "en"; // popup.js's default until something else is stored or picked
 
